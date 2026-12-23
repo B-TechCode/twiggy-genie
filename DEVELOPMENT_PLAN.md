@@ -2,7 +2,7 @@
 
 ## Current status
 
-- Phase: 2 - Authentication and commerce API (implementation and final review complete; awaiting explicit approval for Phase 3)
+- Phase: 3 - MCP integration and verification complete; Phase 4 awaits explicit approval
 - Existing: FastAPI skeleton with `/` and `/api/health`
 - Python: 3.12.1
 - Virtual environment: `backend/.venv`
@@ -78,18 +78,43 @@
 - [x] Full backend test suite: 31 passed
 - [x] `pip check` clean; Alembic drift check found no new operations; Git diff check clean
 - [ ] PostgreSQL runtime verification remains pending credentials
-- [ ] Phase 3 remains unstarted and requires separate explicit approval
+- [x] Phase 3 implementation started only after explicit approval and is now complete
 
 ## Phase 3 - MCP and guardrails
 
-- [ ] Wait for explicit project-owner approval before starting
-- [ ] Official MCP SDK
-- [ ] Streamable HTTP `/mcp`
-- [ ] Eight mandatory tools
-- [ ] Per-user bearer authentication
-- [ ] Dietary and allergen guardrails
-- [ ] Budget and confirmation guardrails
-- [ ] Prompt-injection resistance tests
+- [x] Official MCP SDK installed and inspected: `mcp==1.30.0`
+- [x] FastMCP Streamable HTTP `/mcp` integration
+- [x] MCP session-manager lifespan integrated with FastAPI
+- [x] Eight mandatory tools
+- [x] Per-user bearer authentication and JWT isolation
+- [x] Dietary and allergen guardrails reuse shared services
+- [x] Budget and confirmation guardrails reuse shared services
+- [x] Protocol-level official MCP client discovery and ordering workflow
+- [x] Dedicated MCP security, replay, cross-user and injection-output tests
+- [x] Complete suite before final timestamp regressions: 36 passed; current suite: 39 passed
+- [x] MCP Inspector manual interactive verification reported by the project owner
+- [ ] LLM-level prompt-injection resistance remains for Phase 4
+- [ ] PostgreSQL runtime compatibility remains pending credentials
+- [x] UTC offsets are explicit in confirmation and order timestamps returned by REST and MCP
+- [x] Automated regression coverage verifies timestamp serialization and REST cart clearing
+- [ ] Production deployment and live PostgreSQL verification remain pending
+
+### Phase 3 manual MCP Inspector evidence
+
+The project owner reports manually testing the local server with MCP Inspector at
+`http://127.0.0.1:8000/mcp`, using Streamable HTTP, a JWT Bearer header, and negotiated
+protocol version `2025-11-25`. All eight mandatory tools were discovered and executed.
+The reported workflow searched restaurants (18 matches, five on the first page), retrieved
+18 dishes for R001, added D0001 (Mysore Masala Dosa, ₹343), viewed cart ID 5/version 2,
+previewed and placed Order ID 1, tracked and cancelled it, then verified an empty cart with
+version 3. Replaying the confirmation was rejected with `CONFIRMATION_REPLAYED`.
+
+This is project-owner-reported manual evidence, distinct from automated pytest/protocol tests.
+No token or confirmation secret is recorded. Inspector reproduction: start the local FastAPI
+server, issue an evaluation JWT from `POST /api/eval/token`, launch `npx
+@modelcontextprotocol/inspector`, select Streamable HTTP, set the exact endpoint above, add
+`Authorization: Bearer <evaluation-token>`, initialize, and execute the eight tools in the
+documented workflow. Do not copy tokens or confirmation IDs into logs or documentation.
 
 ## Phase 4 - Agentic AI
 

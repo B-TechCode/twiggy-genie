@@ -30,7 +30,7 @@ from app.services.commerce import (
     MenuFilters,
     RestaurantSearchFilters,
 )
-from app.utils.datetime import utcnow
+from app.utils.datetime import serialize_utc_datetime, utcnow
 from app.utils.delivery import calculate_eta_minutes
 
 
@@ -1065,6 +1065,77 @@ def test_eta_haversine_preparation_and_distance():
     assert eta["preparation_minutes"] == 10
     assert eta["distance_km"] > 200
     assert eta["eta_minutes"] == 10 + eta["travel_minutes"]
+
+
+def test_utc_timestamp_serialization_always_includes_utc_offset():
+    aware = serialize_utc_datetime(utcnow())
+    naive = serialize_utc_datetime(utcnow().replace(tzinfo=None))
+    assert aware is not None and aware.endswith("+00:00")
+    assert naive is not None and naive.endswith("+00:00")
+    assert serialize_utc_datetime(None) is None
+
+
+def test_rest_confirmation_and_order_timestamps_include_utc_offset(isolated_app):
+    client, _ = isolated_app
+    token = register(client, "utc-timestamps@example.com")
+    headers = auth_header(token)
+    assert client.patch(
+        "/api/profile",
+        headers=headers,
+        json={
+            "delivery_address": "Bengaluru",
+            "city": "Bengaluru",
+            "diet": "veg",
+            "allergens": [],
+            "default_budget": 500,
+        },
+    ).status_code == 200
+    assert client.post(
+        "/api/cart/items",
+        headers=headers,
+        json={"dish_id": "DTEST1", "quantity": 1},
+    ).status_code == 201
+
+    preview = client.post("/api/orders/preview", headers=headers)
+    assert preview.status_code == 200
+    for field in ("confirmation_expires_at", "estimated_delivery_at"):
+        assert preview.json()[field].endswith("+00:00")
+
+    placed = client.post(
+        "/api/orders/place",
+        headers=headers,
+        json={"confirmation_id": preview.json()["confirmation_id"]},
+    )
+    assert placed.status_code == 200
+    for field in ("expected_delivery_at", "status_updated_at"):
+        assert placed.json()[field].endswith("+00:00")
+
+    tracked = client.get(
+        f"/api/orders/{placed.json()['id']}/track",
+        headers=headers,
+    )
+    assert tracked.status_code == 200
+    for field in ("expected_delivery_at", "status_updated_at"):
+        assert tracked.json()[field].endswith("+00:00")
+
+
+def test_cart_clear_removes_items_and_increments_version(isolated_app):
+    client, _ = isolated_app
+    token = register(client, "clear-cart@example.com")
+    headers = auth_header(token)
+    added = client.post(
+        "/api/cart/items",
+        headers=headers,
+        json={"dish_id": "DTEST1", "quantity": 1},
+    )
+    assert added.status_code == 201
+    previous_version = added.json()["version"]
+
+    cleared = client.delete("/api/cart", headers=headers)
+    assert cleared.status_code == 200
+    assert cleared.json()["items"] == []
+    assert cleared.json()["total"] == Decimal("0")
+    assert cleared.json()["version"] == previous_version + 1
 
 
 def test_shared_service_entry_points_cover_mcp_operations(isolated_app):

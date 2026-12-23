@@ -35,7 +35,7 @@ from app.models import (
     UserProfile,
 )
 from app.services.errors import CommerceError
-from app.utils.datetime import utcnow
+from app.utils.datetime import serialize_utc_datetime, utcnow
 from app.utils.delivery import CITY_CENTERS, calculate_eta_minutes
 
 P = ParamSpec("P")
@@ -69,6 +69,7 @@ class RestaurantSearchFilters:
     spice_level: int | None = None
     max_prep_minutes: int | None = None
     max_eta: int | None = None
+    budget: Decimal | None = None
     available: bool | None = None
     latitude: float | None = None
     longitude: float | None = None
@@ -82,6 +83,7 @@ class MenuFilters:
     jain_friendly: bool | None = None
     allergens: tuple[str, ...] = ()
     max_price: Decimal | None = None
+    budget: Decimal | None = None
     spice_level: int | None = None
     page: int = 1
     page_size: int = 20
@@ -212,6 +214,8 @@ def search_restaurants(
             dish_statement = dish_statement.where(Dish.price >= filters.min_price)
         if filters.max_price is not None:
             dish_statement = dish_statement.where(Dish.price <= filters.max_price)
+        if filters.budget is not None:
+            dish_statement = dish_statement.where(Dish.price <= filters.budget)
         if filters.spice_level is not None:
             dish_statement = dish_statement.where(
                 Dish.spice_level == str(filters.spice_level)
@@ -289,6 +293,8 @@ def get_menu(
         statement = statement.where(Dish.jain_friendly == filters.jain_friendly)
     if filters.max_price is not None:
         statement = statement.where(Dish.price <= filters.max_price)
+    if filters.budget is not None:
+        statement = statement.where(Dish.price <= filters.budget)
     if filters.spice_level is not None:
         statement = statement.where(Dish.spice_level == str(filters.spice_level))
     eligible = [
@@ -671,12 +677,14 @@ def preview_order(db: Session, user: User) -> dict:
         "total": subtotal,
         "delivery_address": address,
         "estimated_delivery_minutes": overall_eta["eta_minutes"],
-        "estimated_delivery_at": (
+        "estimated_delivery_at": serialize_utc_datetime(
             now + timedelta(minutes=overall_eta["eta_minutes"])
-        ).isoformat(),
+        ),
         "item_delivery_estimates": item_etas,
         "confirmation_id": confirmation_id,
-        "confirmation_expires_at": confirmation.expires_at.isoformat(),
+        "confirmation_expires_at": serialize_utc_datetime(
+            confirmation.expires_at
+        ),
         "requires_additional_confirmation": requires_additional,
         "additional_approval_id": approval_id,
     }
@@ -718,8 +726,8 @@ def _order_response(db: Session, order: Order) -> dict:
         "delivery_fee": order.delivery_fee,
         "total": order.total,
         "delivery_address": order.delivery_address,
-        "expected_delivery_at": order.expected_delivery_at,
-        "status_updated_at": order.status_updated_at,
+        "expected_delivery_at": serialize_utc_datetime(order.expected_delivery_at),
+        "status_updated_at": serialize_utc_datetime(order.status_updated_at),
         "items": [
             {
                 "dish_id": item.dish_id,
