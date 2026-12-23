@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -96,6 +97,7 @@ class Restaurant(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(100), primary_key=True)
     name: Mapped[str] = mapped_column(String(300), nullable=False)
     city: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text)
     address: Mapped[str | None] = mapped_column(Text)
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
@@ -134,6 +136,9 @@ class Dish(Base, TimestampMixin):
     cuisine: Mapped[str | None] = mapped_column(String(100), index=True)
     category: Mapped[str | None] = mapped_column(String(100), index=True)
     dietary_category: Mapped[str | None] = mapped_column(String(100), index=True)
+    jain_friendly: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, index=True
+    )
     allergens: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     spice_level: Mapped[str | None] = mapped_column(String(50), index=True)
     prep_minutes: Mapped[int | None] = mapped_column(Integer)
@@ -156,6 +161,7 @@ class Cart(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True
     )
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    restrictions: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     user: Mapped["User"] = relationship(back_populates="cart")
     items: Mapped[list["CartItem"]] = relationship(
         back_populates="cart", cascade="all, delete-orphan"
@@ -211,7 +217,10 @@ class Order(Base, TimestampMixin):
     delivery_address: Mapped[str] = mapped_column(Text, nullable=False)
     expected_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status_updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
+        DateTime(timezone=True),
+        default=datetime.utcnow,
+        server_default=func.now(),
+        nullable=False,
     )
     idempotency_key: Mapped[str] = mapped_column(
         String(100), unique=True, nullable=False
@@ -238,6 +247,9 @@ class OrderItem(Base, TimestampMixin):
     dish_id: Mapped[str] = mapped_column(
         ForeignKey("dishes.id", ondelete="RESTRICT"), index=True
     )
+    dish_name: Mapped[str | None] = mapped_column(String(300))
+    restaurant_id_snapshot: Mapped[str | None] = mapped_column(String(100))
+    restaurant_name: Mapped[str | None] = mapped_column(String(300))
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     order: Mapped["Order"] = relationship(back_populates="items")
@@ -264,6 +276,9 @@ class Confirmation(Base, TimestampMixin):
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     requires_additional_confirmation: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
+    )
+    additional_approval_id: Mapped[str | None] = mapped_column(
+        String(100), unique=True, index=True
     )
     user: Mapped["User"] = relationship(back_populates="confirmations")
 

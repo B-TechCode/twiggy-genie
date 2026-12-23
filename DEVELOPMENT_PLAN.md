@@ -2,7 +2,7 @@
 
 ## Current status
 
-- Phase: 1 - Foundation (Phase 1 review passed; awaiting approval to start Phase 2)
+- Phase: 2 - Authentication and commerce API (implementation and final review complete; awaiting explicit approval for Phase 3)
 - Existing: FastAPI skeleton with `/` and `/api/health`
 - Python: 3.12.1
 - Virtual environment: `backend/.venv`
@@ -39,19 +39,50 @@
 
 ## Phase 2 - Authentication and commerce
 
-- [ ] Registration and login
-- [ ] JWT bearer authentication
-- [ ] Argon2 password hashing
-- [ ] User profiles
-- [ ] Evaluation token endpoint
-- [ ] Catalogue filtering and Haversine ETA
-- [ ] Cart management
-- [ ] Order lifecycle and tracking
-- [ ] Confirmation security
-- [ ] Persistent order simulator
+- [x] Registration and login
+- [x] JWT bearer authentication
+- [x] Argon2 password hashing
+- [x] User profiles
+- [x] Evaluation token endpoint
+- [x] Catalogue filtering and Haversine ETA
+- [x] Cart management
+- [x] Order lifecycle and tracking
+- [x] Confirmation security
+- [x] Timestamp-based persistent order status
+
+### Phase 2 review - 2026-12-23
+
+- [x] Authentication, profiles and evaluation isolation tests pass
+- [x] Restaurant/menu filtering and Haversine ETA tests pass
+- [x] Dietary, Jain, allergen and budget guardrail tests pass
+- [x] Cart and confirmation security tests pass
+- [x] Order placement, replay, cancellation and cross-user tests pass
+- [x] Concurrent duplicate placement test confirms one order is created and one request is rejected
+- [x] Session allergen and budget restrictions cannot be weakened by later cart requests
+- [x] Isolated SQLite migration upgrade/downgrade/upgrade and populated Phase 1 data preservation verified
+- [x] Alembic reports no migration drift; `pip check` reports no broken requirements
+- [x] Full backend suite: 27 passed
+- [ ] PostgreSQL runtime compatibility remains pending credentials
+- [ ] LLM-level prompt-injection resistance is deferred to Phase 4; current API tests ensure catalogue description text is not treated as backend authorization and is not exposed by search responses
+- [ ] Large-order additional approval token is a server-generated API gate, not a standalone proof of human consent; implement the human approval interaction in Phase 4
+- [ ] Before MCP handlers are added, expose end-to-end catalogue and order workflows as service entry points; current reusable service functions cover cart state, checkout validation, fingerprints, ETA and confirmation invalidation, while route-level orchestration remains in FastAPI.
+
+## Phase 2.9 - Shared commerce service layer refactoring
+
+- [x] Extract service entry points for search, menu, cart, preview, placement, tracking and cancellation
+- [x] Move filter, ownership, guardrail, ETA, confirmation, transaction and lifecycle logic out of REST handlers
+- [x] Keep REST request validation/authentication and map transport-neutral `CommerceError` values to HTTP responses
+- [x] Preserve cart update/removal/clearing and order history through shared services
+- [x] Test direct service calls, REST/service parity, route delegation, cross-user checks, guardrails, replay, and cancellation
+- [x] Add an internal high-value approval policy seam without changing the existing REST request contract
+- [x] Full backend test suite: 31 passed
+- [x] `pip check` clean; Alembic drift check found no new operations; Git diff check clean
+- [ ] PostgreSQL runtime verification remains pending credentials
+- [ ] Phase 3 remains unstarted and requires separate explicit approval
 
 ## Phase 3 - MCP and guardrails
 
+- [ ] Wait for explicit project-owner approval before starting
 - [ ] Official MCP SDK
 - [ ] Streamable HTTP `/mcp`
 - [ ] Eight mandatory tools

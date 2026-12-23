@@ -8,6 +8,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy import text
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
 from app.database import Base, engine
 from app.config import get_settings
@@ -39,9 +44,10 @@ def test_settings_loads_safe_defaults():
     assert settings.delivery_speed_kmh > 0
 
 
-def test_database_schema_is_created():
-    Base.metadata.create_all(bind=engine)
-    table_names = set(inspect(engine).get_table_names())
+def test_database_schema_is_created(tmp_path):
+    test_engine = create_engine(f"sqlite:///{(tmp_path / 'schema.db').as_posix()}")
+    Base.metadata.create_all(bind=test_engine)
+    table_names = set(inspect(test_engine).get_table_names())
     expected = {
         "users",
         "user_profiles",
@@ -55,6 +61,32 @@ def test_database_schema_is_created():
         "conversation_states",
     }
     assert expected.issubset(table_names)
+
+
+def test_sqlite_foreign_keys_are_enabled():
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite-specific foreign-key enforcement check")
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+
+
+def test_sqlite_foreign_key_constraint_rejects_orphan_cart():
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite-specific foreign-key enforcement check")
+    connection = engine.connect()
+    transaction = connection.begin()
+    try:
+        with pytest.raises(IntegrityError):
+            connection.execute(
+                text(
+                    "INSERT INTO carts "
+                    "(user_id, version, restrictions, created_at, updated_at) "
+                    "VALUES (-987654321, 1, '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                )
+            )
+    finally:
+        transaction.rollback()
+        connection.close()
 
 
 def test_official_dataset_counts_and_ids():

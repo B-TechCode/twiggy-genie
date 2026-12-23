@@ -11,7 +11,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from sqlalchemy.orm import Session
 
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal
 from app.models import Dish, Restaurant
 
 
@@ -59,7 +59,8 @@ def seed_restaurants(db: Session, records: list[dict]) -> int:
             db.add(restaurant)
         restaurant.name = str(record["name"])
         restaurant.city = str(record["city"])
-        restaurant.address = record.get("open_hours")
+        restaurant.description = record.get("description")
+        restaurant.address = None
         restaurant.latitude = Decimal(str(record["lat"])) if record.get("lat") is not None else None
         restaurant.longitude = Decimal(str(record["lng"])) if record.get("lng") is not None else None
         restaurant.cuisines = [str(record["cuisine"])]
@@ -87,6 +88,7 @@ def seed_dishes(db: Session, records: list[dict]) -> int:
         dish.price = Decimal(str(record["price"]))
         dish.dietary_category = str(record["veg_type"])
         dish.category = "jain" if record.get("jain_friendly") else None
+        dish.jain_friendly = bool(record.get("jain_friendly"))
         dish.spice_level = str(record["spice_level"])
         dish.allergens = normalize_allergens(record.get("allergens"))
         dish.prep_minutes = int(record["prep_minutes"])
@@ -98,21 +100,15 @@ def seed_dishes(db: Session, records: list[dict]) -> int:
 
 
 def main() -> None:
-    Base.metadata.create_all(bind=engine)
     restaurants = load_json("restaurants.json")
     dishes = load_json("dishes.json")
-    with SessionLocal() as db:
-        try:
-            restaurant_count = seed_restaurants(db, restaurants)
-            dish_count = seed_dishes(db, dishes)
-            db.commit()
-        except Exception:
-            db.rollback()
-            raise
-        print(
-            f"Seeded {restaurant_count} restaurants and {dish_count} dishes "
-            "from the official dataset."
-        )
+    with SessionLocal.begin() as db:
+        restaurant_count = seed_restaurants(db, restaurants)
+        dish_count = seed_dishes(db, dishes)
+    print(
+        f"Seeded {restaurant_count} restaurants and {dish_count} dishes "
+        "from the official dataset."
+    )
 
 
 if __name__ == "__main__":
