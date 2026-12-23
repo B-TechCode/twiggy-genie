@@ -52,6 +52,21 @@ coverage.xml
 .pytest_cache/
 cover/
 
+# Local application configuration
+.env
+.env.*
+!.env.example
+
+# Local databases and virtual environments
+*.db
+*.sqlite*
+backend/.venv/
+frontend/node_modules/
+
+# Official dataset assets remain untracked until redistribution permission is verified
+/data/*
+!/data/.gitkeep
+
 # Translations
 *.mo
 *.pot
