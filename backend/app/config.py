@@ -1,6 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,8 +11,20 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "change-this-in-production-32chars!!!"
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    google_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+    )
+    gemini_model: str = "gemini-3.1-flash-lite"
+    mcp_server_url: str = "http://127.0.0.1:8000/mcp"
+    agent_max_tool_calls: int = Field(default=8, ge=1, le=50)
+    agent_max_iterations: int = Field(default=5, ge=1, le=12)
+    agent_request_timeout: float = Field(default=30.0, gt=0, le=180)
+    agent_total_timeout: float = Field(default=120.0, gt=0, le=600)
+    agent_llm_max_retries: int = Field(default=2, ge=0, le=5)
+    agent_retry_base_delay: float = Field(default=0.5, ge=0, le=10)
+    agent_retry_max_delay: float = Field(default=4.0, gt=0, le=30)
+    agent_enabled: bool = False
     frontend_url: str = "http://localhost:5173"
     confirmation_ttl_seconds: int = 300
     delivery_speed_kmh: float = 30.0
@@ -24,7 +38,32 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
+
+    @field_validator("mcp_server_url")
+    @classmethod
+    def validate_mcp_server_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.path != "/mcp"
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                "MCP_SERVER_URL must be an HTTP(S) URL to the exact /mcp endpoint."
+            )
+        if parsed.scheme == "http" and parsed.hostname not in {
+            "localhost",
+            "127.0.0.1",
+            "::1",
+        }:
+            raise ValueError("MCP_SERVER_URL must use HTTPS except for localhost.")
+        return value
 
     def model_post_init(self, __context: object) -> None:
         if self.database_url == "sqlite:///./twiggy.db":

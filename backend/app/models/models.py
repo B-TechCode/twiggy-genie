@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     Numeric,
     String,
@@ -291,3 +292,94 @@ class ConversationState(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True
     )
     state: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class Conversation(Base, TimestampMixin):
+    __tablename__ = "conversations"
+    __table_args__ = (
+        UniqueConstraint("id", "user_id", name="uq_conversation_id_user"),
+        CheckConstraint("version >= 1", name="ck_conversation_version_positive"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str | None] = mapped_column(String(160))
+    state: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    processing_token: Mapped[str | None] = mapped_column(String(36))
+    processing_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+
+class ChatMessage(Base, TimestampMixin):
+    __tablename__ = "chat_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["conversation_id", "user_id"],
+            ["conversations.id", "conversations.user_id"],
+            ondelete="CASCADE",
+            name="fk_chat_message_owned_conversation",
+        ),
+        CheckConstraint(
+            "role IN ('user', 'assistant', 'tool')",
+            name="ck_chat_message_role",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    tool_name: Mapped[str | None] = mapped_column(String(100))
+    tool_call_id: Mapped[str | None] = mapped_column(String(100))
+    tool_data: Mapped[dict | None] = mapped_column(JSON)
+
+
+class OrderApproval(Base, TimestampMixin):
+    __tablename__ = "order_approvals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["conversation_id", "user_id"],
+            ["conversations.id", "conversations.user_id"],
+            ondelete="CASCADE",
+            name="fk_order_approval_owned_conversation",
+        ),
+        CheckConstraint(
+            "status IN ('WAITING_APPROVAL', 'WAITING_SECOND_APPROVAL', "
+            "'PLACING', 'PLACED', 'UNKNOWN', 'INVALIDATED', 'EXPIRED', 'REJECTED')",
+            name="ck_order_approval_status",
+        ),
+        CheckConstraint("amount >= 0", name="ck_order_approval_amount_nonnegative"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), default="WAITING_APPROVAL", nullable=False, index=True
+    )
+    confirmation_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    additional_approval_id: Mapped[str | None] = mapped_column(String(100))
+    cart_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    idempotency_key: Mapped[str] = mapped_column(
+        String(100), unique=True, nullable=False
+    )
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("orders.id", ondelete="SET NULL")
+    )
+    first_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    second_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

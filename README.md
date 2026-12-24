@@ -54,7 +54,9 @@ Phase 2 is implemented with SQLite for local development:
 
 Phase 3 implements the official MCP Python SDK as a real Streamable HTTP server at exactly
 `POST /mcp`. MCP tools delegate to the same shared commerce service functions used by REST.
-Phase 4 LangGraph, Gemini integration and the Genie frontend are not implemented.
+Phase 4 adds the LangGraph/Gemini Genie agent and authenticated chat endpoints, with Phase 4.2
+corrections for deterministic approvals, safe checkout summaries, latest-order actions, and
+user-facing safety. Phase 5 frontend work is not implemented.
 
 ## Shared commerce architecture (Phase 2.9)
 
@@ -241,3 +243,156 @@ preparation-plus-travel estimate.
 - `alembic check` reports no migration drift; `pip check` reports no broken requirements.
 - The development SQLite database is at revision `714be8fc12a1` and contains 120 restaurants and 3,000 dishes.
 - PostgreSQL runtime compatibility is not verified because credentials are not configured.
+
+## Phase 4 — Gemini and LangGraph agent
+
+Phase 4 adds a bounded LangGraph agent around the existing authenticated MCP server. It does not create
+a duplicate commerce implementation: model-selected read and cart operations call MCP tools, while
+quantity updates/removal use the existing REST cart operations through an internal adapter.
+
+### Agent configuration
+
+```text
+GOOGLE_API_KEY=
+GEMINI_MODEL=gemini-3.1-flash-lite
+MCP_SERVER_URL=http://127.0.0.1:8000/mcp
+AGENT_MAX_TOOL_CALLS=8
+AGENT_MAX_ITERATIONS=5
+AGENT_REQUEST_TIMEOUT=30
+AGENT_TOTAL_TIMEOUT=120
+AGENT_LLM_MAX_RETRIES=2
+AGENT_RETRY_BASE_DELAY=0.5
+AGENT_RETRY_MAX_DELAY=4
+AGENT_ENABLED=false
+```
+
+Set `AGENT_ENABLED=true` and `GOOGLE_API_KEY` only locally to enable Gemini. No API key or paid cloud
+operation is included or executed by the test suite. Retries are limited to an individual transient
+Gemini generation request; MCP commerce operations and the graph as a whole are not retried.
+`AGENT_LLM_MAX_RETRIES` counts retries after the initial attempt. Exponential backoff includes jitter,
+honors `Retry-After`, and is bounded by the per-attempt and overall request deadlines. The
+LangChain Gemini adapter's own retries are disabled to avoid multiplying retry layers.
+
+### Chat endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/chat/conversations` | Create a user-owned conversation |
+| GET | `/api/chat/conversations` | List the authenticated user's conversations |
+| GET | `/api/chat/conversations/{conversation_id}` | Get history, state and pending approval |
+| POST | `/api/chat/conversations/{conversation_id}/messages` | Send a message and stream SSE events |
+| POST | `/api/chat/conversations/{conversation_id}/approve` | Explicitly approve or reject a preview |
+
+The message endpoint streams `message_start`, `message_delta`, `tool_call_started`,
+`tool_call_completed`, `tool_call_failed`, `clarification_required`, `approval_required`,
+`cart_updated`, `order_placed`, `error`, and `done`. It never streams bearer tokens,
+confirmation IDs, hidden reasoning or private catalog descriptions.
+
+Example approval endpoint request:
+
+```json
+{
+  "approval_id": "<server-issued-public-approval-id>",
+  "approved": true
+}
+```
+
+Genie accepts only a narrow set of explicit natural-language approval commands when a persisted
+preview is pending; ambiguous, quoted, or unprompted approval text is not treated as consent.
+Alternatively, the authenticated approval endpoint accepts a strict boolean. The model cannot call
+`place_order`. For orders above ₹2,000, the first explicit approval records the first step and a
+second separate user message/action is required. Preview changes, expiration, rejection and replay
+are checked by the persisted server-side state machine.
+
+This is application-level approval handling, not identity proof or a legally verified consent
+mechanism. The LLM cannot manufacture approval from catalogue text or its own reasoning.
+
+### Persistent state
+
+Phase 4 adds `conversations`, `chat_messages`, and `order_approvals`. The migration is additive:
+`fd10b3697a33`. The development database was upgraded without resetting data; 120 restaurants and
+3,000 dishes remain present.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the graph, MCP, persistence and approval architecture.
+
+### Phase 4.1 reliability hardening
+
+The agent maps transient provider failures to sanitized SSE codes (`MODEL_PROVIDER_UNAVAILABLE`,
+`MODEL_RATE_LIMITED`, or `MODEL_TIMEOUT`) and preserves the request correlation ID. Permanent
+authentication and request-validation failures are not retried; logs include the correlation ID,
+provider status and exception type, but not provider response bodies, API keys, JWTs, or user text.
+Gemini-bound tool schemas omit the unsupported `additionalProperties` keyword, while the original
+schemas continue to validate tool arguments server-side.
+
+Natural-language restriction parsing now treats `peanut` and `tree_nut` separately: a mention of
+peanuts alone does not add tree nuts. Existing profile and session restrictions remain cumulative
+and cannot be weakened. The MCP client closes its `ClientSession`, Streamable HTTP transport, and
+HTTP client in reverse entry order, with SDK session termination enabled. No installed third-party
+files are modified and shutdown exceptions are not suppressed.
+
+Conversation API timestamps use the shared UTC serializer and include an explicit timezone offset.
+Phase 4.1 is covered by automated mocked-provider and isolated-app regression tests. No live Gemini
+inference was run as part of this work; owner-authorized live integration testing and production
+verification remain pending. The complete backend suite reports 61 passed, 0 failed, and 0 skipped;
+`pip check`, compilation, Alembic drift check, and `git diff --check` also passed.
+
+### Phase 4.2 — Agent safety and checkout corrections
+
+The runtime recognizes a small, explicit set of approval/rejection and latest-order phrases before
+calling the model. Approval is resolved only against the authenticated user's pending preview and
+the existing approval state machine. High-value orders require two distinct user messages.
+Tracking and cancellation requests resolve the latest order from that authenticated user's database
+records; the model is not asked to guess an order ID.
+
+Checkout previews are formatted deterministically from verified preview/cart data and include
+restaurant and dish names, quantities, unit/line prices, subtotal, fee, total, delivery address,
+duration, and an IST delivery time for supported cities. Allergen replies are filtered to remove
+unsupported safety claims and explicitly state that catalogue allergen declarations do not provide
+cross-contact guarantees. Approval references and URLs are filtered from assistant text.
+
+Terminal cart mutation failures stop the remaining proposed mutations. Traces pair each actually
+started tool call with one completion or failure and carry a call ID; internal checkout operations
+such as cart reads and approval-controlled placement also emit paired traces.
+
+Phase 4.2 automated verification: `backend\.venv\Scripts\python.exe -m pytest
+backend\tests -q` reported 90 passed, 0 failed, 0 skipped. Three SQLAlchemy deprecation warnings
+remain for existing `datetime.utcnow()` model defaults. No live Gemini inference, live MCP server
+test, production deployment, or PostgreSQL runtime test was performed for this correction. Owner-
+reported live Gemini and MCP Inspector results documented earlier are historical evidence and were
+not repeated. `pip check` found no broken requirements, `alembic check` reported no new operations,
+Python compilation passed, and `git diff --check` was clean. The reviewed source/documentation
+credential-pattern scan found no matches; environment files, local databases, virtual environments,
+and the restricted dataset are not part of the reported worktree changes.
+
+### Phase 4.3 — SSE completion and MCP lifecycle
+
+The MCP client's `AsyncExitStack` must be closed in the same asyncio task that entered it. The
+previous cleanup implementation created a new task for `aclose()`. A local end-to-end test using
+the official MCP SDK's real Streamable HTTP transport reproduced an AnyIO task-group `RuntimeError`
+on context exit. Cleanup now runs in the owning task, has a bounded deadline, and logs sanitized
+initialization, DELETE-response, cleanup, and SSE elapsed-time events with correlation IDs. A timed-
+out or failed cleanup is surfaced as a sanitized error; order placement is never retried.
+
+The runtime and HTTP streaming layer also enforce at most one terminal `done` event. Disconnect
+cancellation is propagated so the runtime closes its MCP session, while already-started commerce
+operations are not replayed. Allergen response filtering now removes overlapping/unsupported
+allergy statements and appends one concise catalogue-data/cross-contact notice.
+
+The Phase 4.3 local regression uses a mocked Gemini model, a real in-process MCP Streamable HTTP
+transport, and FastAPI `StreamingResponse`. It consumes the full body under a timeout, verifies one
+`done`, one assistant/tool message, one catalogue call and one MCP DELETE. Additional regressions
+cover provider error, provider timeout, and consumer disconnect during a slow cart mutation; the
+mutation is invoked once and no assistant success is persisted after disconnect.
+
+The project owner's supplied live timeline says the assistant message was persisted before the
+PowerShell client timed out. In this implementation, assistant persistence follows MCP context
+exit, so that timeline indicates MCP context exit had returned for that request. It does not prove
+the same task-affinity defect caused that particular live timeout; proxy/client buffering or a
+different running revision remain unverified possibilities. The local defect is independently
+reproduced and fixed, but the live PowerShell request must be repeated to confirm the deployment-
+specific symptom is resolved. No live Gemini inference was run for Phase 4.3.
+
+Phase 4.3 verification: the complete suite reports 97 passed, 0 failed, and 0 skipped. The new
+local real-transport/FastAPI SSE, provider failure/timeout, disconnect, single-terminal-event, and
+bounded-cleanup tests passed. `pip check`, compilation, Alembic drift and `git diff --check` were
+also run; see the Phase 4.3 AI usage log for actual results and commands.

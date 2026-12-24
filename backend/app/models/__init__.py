@@ -1,10 +1,13 @@
 from app.models.models import (
     Cart,
     CartItem,
+    ChatMessage,
     Confirmation,
+    Conversation,
     ConversationState,
     Dish,
     Order,
+    OrderApproval,
     OrderItem,
     Restaurant,
     User,
@@ -22,4 +25,7 @@ __all__ = [
     "OrderItem",
     "Confirmation",
     "ConversationState",
+    "Conversation",
+    "ChatMessage",
+    "OrderApproval",
 ]

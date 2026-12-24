@@ -2,7 +2,7 @@
 
 ## Current status
 
-- Phase: 3 - MCP integration and verification complete; Phase 4 awaits explicit approval
+- Phase: 4.3 - SSE completion and MCP lifecycle correction; Phase 5 has not started
 - Existing: FastAPI skeleton with `/` and `/api/health`
 - Python: 3.12.1
 - Virtual environment: `backend/.venv`
@@ -118,13 +118,78 @@ documented workflow. Do not copy tokens or confirmation IDs into logs or documen
 
 ## Phase 4 - Agentic AI
 
-- [ ] Gemini tool calling
-- [ ] LangGraph orchestration
-- [ ] MCP protocol integration
-- [ ] Persistent conversation state
-- [ ] Clarification logic
-- [ ] Deterministic human approval state machine
-- [ ] Streaming and tool traces
+- [x] LangGraph 1.3.6 and Gemini integration 4.6.1 compatibility resolved and pinned
+- [x] Configurable exact `/mcp` endpoint and agent limits
+- [x] Authenticated, user-isolated MCP client for all eight tools
+- [x] Persistent `conversations`, `chat_messages`, and `order_approvals` models
+- [x] Additive migration `fd10b3697a33`
+- [x] LangGraph intent/tool graph with bounded iterations and tool calls
+- [x] Deterministic human-approval state machine
+- [x] Separate high-value second approval
+- [x] Existing REST cart update/remove adapter for quantity changes and swaps
+- [x] Authenticated chat and approval endpoints
+- [x] SSE event contracts and safe tool-result sanitization
+- [x] Mocked LLM, ownership, injection, approval and replay tests
+- [x] Bounded transient Gemini retries with jitter, `Retry-After`, and request deadlines
+- [x] Provider retry settings configurable; SDK-level retries disabled to prevent multiplication
+- [x] Sanitized SSE provider error codes preserve correlation IDs
+- [x] Gemini-compatible tool schema conversion retains server-side input validation
+- [x] Peanut and tree-nut restriction parsing are distinct
+- [x] MCP session teardown order reviewed and tested
+- [x] Conversation timestamps serialized as timezone-aware UTC
+- [ ] Live Gemini API smoke test; requires an owner-provided key and explicit approval
+- [ ] Live external deployment and PostgreSQL runtime verification
+- [ ] Phase 5 frontend implementation
+
+### Phase 4.1 verification scope
+
+Automated mocked-provider tests cover HTTP 503 retry/success and exhaustion, HTTP 429 with
+`Retry-After`, permanent errors without retries, attempt and overall deadlines, continuation after a
+transient model failure without repeating a completed MCP operation, sanitized SSE errors, allergen
+interpretation, session cleanup order, and explicit UTC conversation timestamps. These tests do not
+make Gemini requests. The complete backend suite reports 61 passed, 0 failed, and 0 skipped;
+`pip check`, Python compilation, Alembic drift check, and `git diff --check` passed. Live Gemini
+inference and production deployment are still pending owner approval and configuration.
+
+The MCP SDK's documented client context nesting is HTTP client, Streamable HTTP transport, then
+`ClientSession`; teardown therefore occurs session, transport, then HTTP client. The client enables
+transport session termination during close. The reported `anyio.ClosedResourceError` was not
+reproduced in the local automated tests; installed SDK shutdown behavior was inspected, and no
+third-party exception was silenced.
+
+### Phase 4.2 corrective verification
+
+- [x] Route clear approval/rejection phrases only to the persisted owner-bound approval state machine; the model cannot place orders
+- [x] Require a separate second user message for high-value approvals and preserve replay/stale-preview checks
+- [x] Resolve supported latest-order tracking/cancellation requests from the authenticated user's orders
+- [x] Format checkout previews deterministically with item/restaurant names, price breakdown, address, ETA and supported-city IST time
+- [x] Filter unsupported allergy-safety wording and state that catalogue allergen data cannot guarantee cross-contact safety
+- [x] Preserve actionable structured budget errors and stop proposed cart mutations after a terminal failure
+- [x] Pair trace events for actually started tool operations; do not report calls that were never started
+- [x] Remove URLs and approval credentials from assistant text
+- [x] Canonicalize decimal values in approval fingerprints to avoid false invalidation from SQLite/NUMERIC scale formatting
+- [x] Complete backend suite: 90 passed, 0 failed, 0 skipped; focused regressions: 6 passed
+- [x] Pylance syntax checks passed for changed runtime, approval, presentation, and test modules
+- [x] `pip check` clean; Alembic reports no new operations; compile and `git diff --check` pass
+- [x] Final worktree review found no credential-shaped literals or tracked environment/database/dataset artifacts
+- [ ] Live Gemini, external MCP lifecycle, PostgreSQL and deployment verification remain pending; no live inference was run for this correction
+- [ ] Phase 5 frontend implementation
+
+### Phase 4.3 lifecycle correction
+
+- [x] Reproduced a local MCP shutdown `RuntimeError`: `AsyncExitStack.aclose()` ran in a new task, different from the task that entered the MCP SDK/AnyIO task group
+- [x] Close MCP resources in the owning task, with a bounded timeout and explicit sanitized failure logging; no SDK source changed
+- [x] Log MCP initialization/DELETE status/cleanup duration and SSE completion/cancellation duration using correlation IDs
+- [x] Enforce a single terminal `done` across runtime and FastAPI SSE error handling
+- [x] Real local Streamable HTTP + mocked Gemini + FastAPI SSE test consumes response within a timeout, verifies one `done`, one assistant/tool record, one catalogue call and MCP DELETE
+- [x] Real session cleanup tested after provider error, model timeout and client disconnect; interrupted cart mutation is not replayed
+- [x] Cleanup timeout is bounded, cancels in the owning task and is surfaced with a sanitized `MCP_CLEANUP_TIMEOUT`
+- [x] Allergen response sanitizer leaves one concise, accurate catalogue/cross-contact disclaimer
+- [x] Complete backend suite: 97 passed, 0 failed, 0 skipped
+- [x] `pip check`, Python compilation, Alembic drift and `git diff --check` pass; no database migration or reset was performed
+- [ ] The exact supplied live PowerShell timeout cause remains unconfirmed: the supplied assistant-persistence timestamp is after MCP context exit in this code, so it does not demonstrate that cleanup was blocked in that request
+- [ ] Owner should repeat the live PowerShell request to validate deployment-specific response closure; no live Gemini request was run here
+- [ ] Phase 5 frontend implementation
 
 ## Phase 5 - Frontend
 
