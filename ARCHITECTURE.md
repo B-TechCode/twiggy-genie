@@ -4,7 +4,9 @@
 
 ```mermaid
 flowchart LR
-    UI[Future React frontend] --> Chat[Authenticated FastAPI chat API]
+    UI[React Vite frontend] --> Auth[Bearer-authenticated FastAPI APIs]
+    UI --> Chat[Authenticated FastAPI chat API]
+    Auth --> REST[Existing REST API]
     User[Authenticated user] --> Chat
     Chat --> Graph[LangGraph Genie runtime]
     Graph --> Intent[Deterministic approval and latest-order routing]
@@ -12,7 +14,7 @@ flowchart LR
     Graph --> MCPClient[Authenticated MCP client]
     MCPClient --> MCP[FastMCP Streamable HTTP /mcp]
     MCP --> Services[Shared commerce services]
-    REST[Existing REST API] --> Services
+    REST --> Services
     Services --> Guardrails[Diet, allergen, budget, ownership, confirmation guardrails]
     Services --> DB[(SQLAlchemy database)]
     Guardrails --> DB
@@ -62,6 +64,36 @@ stateDiagram-v2
     WAITING_APPROVAL --> REJECTED: user rejected
     WAITING_SECOND_APPROVAL --> REJECTED: user rejected
 ```
+
+## Frontend architecture
+
+`frontend/src` separates authenticated API access, the auth provider, pages, reusable cart/approval/
+tool-trace components, shared contracts, and stream/formatting utilities. React Router protects the
+chat, profile, and order routes. Access tokens are held in tab-scoped `sessionStorage`; the frontend
+does not contain provider credentials. A 401 clears the local session. This browser-readable token
+is suitable for local development, but a production threat model should consider an httpOnly-cookie
+or backend-for-frontend design to reduce exposure to script injection.
+
+Chat requests use authenticated Fetch POST plus `ReadableStream`, with a streaming UTF-8 SSE parser
+that handles fragmented chunks, CRLF, multiple events, and multiline data fields. The frontend
+supports every event in the backend chat contract and presents only safe tool names/status/summary.
+It does not automatically replay an interrupted message because its natural-language intent may
+concern commerce operations.
+
+The cart is refreshed from the REST service after server events and cart mutations. Restaurant
+names are resolved from catalogue IDs. Checkout approval is built only from structured SSE or
+persisted conversation data and submitted to the authenticated approval endpoint; the UI never
+extracts approval IDs from assistant prose. The server remains authoritative for totals, limits,
+staleness, expiry, high-value second approval, and order placement. Order tracking uses authenticated
+order records and bounded 30-second polling while the order page is mounted.
+
+Persisted tool messages render as compact, collapsible summaries from sanitized `tool_data`, never
+as raw serialized JSON. Assistant Markdown is rendered without enabling raw HTML. Within one agent
+request, an identical successful `add_to_cart` argument set is applied once; distinct cart quantity
+updates remain available through the existing update operation. A suppressed duplicate produces a
+deterministic user-facing result rather than relying on the model to describe it accurately. If a
+later mutation fails, the assistant response preserves the fact that earlier successful changes
+remain in the cart.
 
 Approval IDs are conversation/user bound and replay protected. The preview is bound to the cart
 version and snapshot hash, and changes invalidate it. Confirmation IDs and additional backend

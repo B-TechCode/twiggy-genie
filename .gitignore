@@ -1,3 +1,6 @@
+
+
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -62,6 +65,9 @@ cover/
 *.sqlite*
 backend/.venv/
 frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
 
 # Official dataset assets remain untracked until redistribution permission is verified
 /data/*

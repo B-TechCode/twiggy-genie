@@ -2,7 +2,7 @@
 
 ## Current status
 
-- Phase: 4.3 - SSE completion and MCP lifecycle correction; Phase 5 has not started
+- Phase: 5 - Frontend implementation and local automated verification complete; Phase 6 has not started
 - Existing: FastAPI skeleton with `/` and `/api/health`
 - Python: 3.12.1
 - Virtual environment: `backend/.venv`
@@ -189,16 +189,28 @@ third-party exception was silenced.
 - [x] `pip check`, Python compilation, Alembic drift and `git diff --check` pass; no database migration or reset was performed
 - [ ] The exact supplied live PowerShell timeout cause remains unconfirmed: the supplied assistant-persistence timestamp is after MCP context exit in this code, so it does not demonstrate that cleanup was blocked in that request
 - [ ] Owner should repeat the live PowerShell request to validate deployment-specific response closure; no live Gemini request was run here
-- [ ] Phase 5 frontend implementation
+- [x] Phase 5 frontend implementation completed; details and verification recorded below
 
 ## Phase 5 - Frontend
 
-- [ ] React and Vite setup
-- [ ] Authentication and profile pages
-- [ ] Genie chat dashboard
-- [ ] Live cart and confirmation
-- [ ] Order history and tracking
-- [ ] Responsive and accessible UI
+- [x] Vite/React/TypeScript scaffold, Tailwind CSS, React Router, Lucide icons, and native Fetch
+- [x] Environment-based API URL with local default; no frontend secrets
+- [x] Registration, login, tab-scoped session, protected routes, bearer requests, and 401 handling
+- [x] Profile and preferences for name, address, city, paired coordinates, diet, allergens and budget
+- [x] Responsive conversation sidebar, conversation history, chat composer and suggested prompts
+- [x] Authenticated POST SSE parser for fragmented UTF-8, CRLF, multiple events and multiline data
+- [x] Safe tool execution traces with status, duration and summaries
+- [x] Backend-authoritative cart, quantity changes, removal, totals, budget and declared allergen notes
+- [x] Structured approval/rejection, expiry/staleness handling, and second action for high-value approvals
+- [x] Order history, details, status timeline, 30-second tracking refresh and permitted cancellation
+- [x] Mocked frontend tests for SSE parsing, money formatting, 401 handling, traces, cart state and approval lock/expiry
+- [x] Repeated identical successful cart additions are suppressed per request; prior successful cart changes remain accurately reported after later failures
+- [x] Persisted tool results use compact collapsible summaries; assistant Markdown supports bold, lists and line breaks without raw HTML
+- [x] Mobile Cart control no longer overlaps the composer; cancelled orders hide delivery estimates and use the accurate "Order total" label
+- [x] Focused Markdown, persisted-tool-summary, and cancelled-order presentation regressions added
+- [x] Correction verification: backend suite 99 passed; frontend suite 8 passed; `npm run lint` clean; `npm run build` TypeScript check and Vite build passed
+- [ ] Browser-driven UI verification and live backend integration
+- [ ] Production token-storage/security review and deployment configuration
 
 ## Phase 6 - Evaluation and security
 

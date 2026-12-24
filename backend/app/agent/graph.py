@@ -122,8 +122,24 @@ def _json_text(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False, default=str, separators=(",", ":"))
 
 
-def _mutation_rejection_response(error: GenieError) -> str:
+def _mutation_rejection_response(
+    error: GenieError,
+    *,
+    previous_cart_change: bool = False,
+) -> str:
     response = error.message
+    if previous_cart_change:
+        for statement in (
+            "Your original cart is unchanged.",
+            "The cart was not changed.",
+            "Your cart is unchanged.",
+        ):
+            response = response.replace(statement, "").strip()
+        return (
+            "An earlier cart change succeeded and was not rolled back. "
+            f"This later change was rejected: {response} "
+            "Please review your current cart."
+        )
     if "unchanged" not in response.lower():
         response = f"{response} The cart was not changed."
     if error.code == "BUDGET_EXCEEDED":
@@ -201,6 +217,8 @@ def build_genie_graph(
     gemini_tools = _gemini_compatible_schema(validation_tools)
     bound_model = model.bind_tools(gemini_tools)
     deadline_at = 0.0
+    completed_add_to_cart_signatures: set[str] = set()
+    suppressed_duplicate_add = False
     known_dishes = dict(conversation_state.get("verified_dishes") or {})
     known_restaurants = dict(conversation_state.get("verified_restaurants") or {})
     # Catalog entries are server-recorded only; cap prompt growth and stale data.
@@ -296,6 +314,7 @@ def build_genie_graph(
         }
 
     async def execute_tools(state: GenieState) -> dict[str, Any]:
+        nonlocal suppressed_duplicate_add
         messages = list(state.get("messages", []))
         dishes = dict(state.get("verified_dishes", {}))
         restaurants = dict(state.get("verified_restaurants", {}))
@@ -334,6 +353,47 @@ def build_genie_graph(
                         "I reached the safe limit for this request. Please continue in another message.",
                         429,
                     )
+                add_signature = None
+                if name == "add_to_cart":
+                    add_signature = json.dumps(
+                        arguments,
+                        sort_keys=True,
+                        ensure_ascii=False,
+                        default=str,
+                        separators=(",", ":"),
+                    )
+                    if add_signature in completed_add_to_cart_signatures:
+                        suppressed_duplicate_add = True
+                        used += 1
+                        duplicate_result = {
+                            "status": "duplicate_suppressed",
+                            "message": (
+                                "An identical add operation already succeeded in this "
+                                "request. No additional quantity was added."
+                            ),
+                        }
+                        await emit(
+                            {
+                                "event": "tool_call_completed",
+                                "data": {
+                                    "tool": name,
+                                    "call_id": call_id,
+                                    "result": duplicate_result,
+                                    "latency_ms": round(
+                                        (time.perf_counter() - started) * 1000,
+                                        2,
+                                    ),
+                                },
+                            }
+                        )
+                        await on_tool_result(name, call_id, duplicate_result)
+                        messages.append(
+                            ToolMessage(
+                                content=_json_text(duplicate_result),
+                                tool_call_id=call_id,
+                            )
+                        )
+                        continue
                 result, extra_calls = await execute_one(
                     name=name,
                     arguments=arguments,
@@ -341,6 +401,8 @@ def build_genie_graph(
                     dishes=dishes,
                     restaurants=restaurants,
                 )
+                if add_signature is not None:
+                    completed_add_to_cart_signatures.add(add_signature)
                 used += 1 + extra_calls
                 _extract_catalogue(name, result, dishes, restaurants)
                 safe_result = sanitize_tool_data(result)
@@ -453,7 +515,17 @@ def build_genie_graph(
                         "verified_restaurants": restaurants,
                         "completed_operations": completed,
                         "stop_after_tools": True,
-                        "response": _mutation_rejection_response(exc),
+                        "response": _mutation_rejection_response(
+                            exc,
+                            previous_cart_change=any(
+                                operation in {
+                                    "add_to_cart",
+                                    "update_cart_item",
+                                    "remove_cart_item",
+                                }
+                                for operation in completed
+                            ),
+                        ),
                     }
                 if exc.code == "TOOL_CALL_LIMIT":
                     return {
@@ -688,14 +760,20 @@ def build_genie_graph(
                 "The Genie request exceeded its time limit. Please try again.",
                 504,
             ) from exc
+        allergens = effective_allergens()
+        response = enforce_allergen_language(
+            sanitize_assistant_response(result.get("response", "")),
+            allergens,
+        )
+        if suppressed_duplicate_add:
+            response = enforce_allergen_language(
+                "Your successful cart changes were applied. An identical repeated add "
+                "was suppressed, so it did not add extra quantity. Please review your "
+                "cart for its current items and total.",
+                allergens,
+            )
         return {
-            "response": enforce_allergen_language(
-                sanitize_assistant_response(result.get("response", "")),
-                normalize_allergens(
-                    list(profile.get("allergens") or [])
-                    + list(session_restrictions.get("allergens") or [])
-                ),
-            ),
+            "response": response,
             "verified_dishes": result.get("verified_dishes", known_dishes),
             "verified_restaurants": result.get(
                 "verified_restaurants",

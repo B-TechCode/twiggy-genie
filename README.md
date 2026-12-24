@@ -56,7 +56,7 @@ Phase 3 implements the official MCP Python SDK as a real Streamable HTTP server 
 `POST /mcp`. MCP tools delegate to the same shared commerce service functions used by REST.
 Phase 4 adds the LangGraph/Gemini Genie agent and authenticated chat endpoints, with Phase 4.2
 corrections for deterministic approvals, safe checkout summaries, latest-order actions, and
-user-facing safety. Phase 5 frontend work is not implemented.
+user-facing safety. Phase 5 provides the React/Vite frontend documented below.
 
 ## Shared commerce architecture (Phase 2.9)
 
@@ -396,3 +396,77 @@ Phase 4.3 verification: the complete suite reports 97 passed, 0 failed, and 0 sk
 local real-transport/FastAPI SSE, provider failure/timeout, disconnect, single-terminal-event, and
 bounded-cleanup tests passed. `pip check`, compilation, Alembic drift and `git diff --check` were
 also run; see the Phase 4.3 AI usage log for actual results and commands.
+
+## Phase 5 — Frontend
+
+The React/Vite/TypeScript frontend is in `frontend/`. It provides registration and login, a
+protected dashboard, profile/preferences editing, persisted Genie conversations, an authenticated
+POST-based SSE chat, an editable cart, explicit order approval, and order history/tracking.
+Tailwind CSS is loaded through the Vite plugin; the responsive UI uses Lucide icons and native
+Fetch/ReadableStream APIs.
+
+### Local setup
+
+The default API URL is `http://127.0.0.1:8000/api`. Override it in `frontend/.env.local` using
+`VITE_API_BASE_URL` if needed. The backend's `FRONTEND_URL` must match the browser origin; its
+default is `http://localhost:5173`.
+
+Start the backend from the repository root:
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+In another terminal, start the frontend:
+
+```powershell
+Set-Location frontend
+npm install
+npm run dev
+```
+
+Visit `http://localhost:5173`. Frontend checks:
+
+```powershell
+Set-Location frontend
+npm test
+npm run lint
+npm run build
+```
+
+Login and registration use the existing `/api/auth/login` and `/api/auth/register` contracts.
+The bearer access token is held in tab-scoped `sessionStorage`; authenticated API requests use the
+Authorization header, and a 401 clears the session and returns the user to sign-in. No backend or
+Gemini secret is included in the frontend. As with any browser-readable token, an XSS vulnerability
+could expose the session; production deployment should consider an httpOnly-cookie/BFF architecture.
+
+Chat messages are submitted with authenticated Fetch POST requests and parsed from a
+`ReadableStream`; native `EventSource` is not used. The UI handles all current backend event types:
+`message_start`, `message_delta`, tool started/completed/failed, `clarification_required`,
+`approval_required`, `cart_updated`, `order_placed`, `error`, and `done`. It shows safe tool names,
+status, duration and short result summaries, not internal reasoning or credentials. Incomplete
+streams show a warning and are never automatically replayed.
+
+Cart prices, availability, restrictions, previews, approval identifiers and orders come from the
+authenticated backend. The cart can update quantities or remove items; a structured budget
+rejection leaves the displayed cart unchanged. Restaurant names are loaded from the catalogue by
+the returned restaurant IDs. Checkout is shown only from structured backend approval data and is
+never automatic. A second explicit action is required for orders above ₹2,000; stale, expired,
+rejected, or already-used approvals remain backend-guarded. Order history refreshes every 30 seconds
+while open and supports refresh, tracking, and cancellation only when the backend permits it.
+Persisted tool results appear as compact, collapsible summaries, and assistant Markdown is rendered
+without enabling raw HTML. Identical successful `add_to_cart` calls are suppressed within one agent
+request; explicit quantity changes remain separate operations. Failed follow-up mutations do not
+claim that an earlier successful cart change was undone. When a duplicate is suppressed, the final
+assistant response is deterministic and reports that no extra quantity was added. Cancelled orders
+omit delivery estimates, and order totals are labeled as simulated rather than paid.
+
+### Phase 5 verification
+
+Automated local verification: `npm test` — 8 passed; `npm run lint` — clean; `npm run build` —
+strict TypeScript check and Vite production build passed. The targeted correction run also passed
+the backend suite: 99 passed, 0 failed, 0 skipped (three existing SQLAlchemy deprecation warnings).
+Tests use mocked HTTP responses and local stream chunks; they do not call Gemini or a live backend.
+No browser-driven testing, deployment, or live authenticated frontend integration was performed.
+Phase 6 has not started.

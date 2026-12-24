@@ -1279,6 +1279,242 @@ def test_terminal_cart_failure_stops_fallback_mutations_and_traces_calls():
     ]
 
 
+def test_identical_add_to_cart_is_suppressed_within_one_request():
+    class AddModel:
+        def __init__(self):
+            self.calls = 0
+
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "add_to_cart",
+                            "id": f"add-{index}",
+                            "args": {"dish_id": "DTEST1", "quantity": 1},
+                        }
+                        for index in (1, 2)
+                    ],
+                )
+            return AIMessage(content="I added two dosas to your cart.")
+
+    class CartMCP:
+        model_tool_schemas = [
+            {
+                "name": "add_to_cart",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "dish_id": {"type": "string"},
+                        "quantity": {"type": "integer"},
+                    },
+                    "required": ["dish_id", "quantity"],
+                    "additionalProperties": False,
+                },
+            }
+        ]
+
+        def __init__(self):
+            self.add_calls = []
+
+        async def call_tool(self, name, arguments):
+            assert name == "add_to_cart"
+            self.add_calls.append(arguments)
+            return {
+                "cart_id": 1,
+                "version": 2,
+                "items": [
+                    {
+                        "dish_id": "DTEST1",
+                        "name": "Mysore Dosa",
+                        "quantity": 1,
+                        "unit_price": "100.00",
+                        "line_total": "100.00",
+                    }
+                ],
+                "total": "100.00",
+            }
+
+    async def emit(event):
+        events.append(event)
+
+    async def on_preview(preview, cart):
+        return preview
+
+    async def on_tool_result(name, call_id, data):
+        tool_results.append(data)
+
+    events = []
+    tool_results = []
+    mcp = CartMCP()
+    model = AddModel()
+    run = build_genie_graph(
+        model=model,
+        mcp_client=mcp,
+        cart_adapter=object(),
+        profile={"diet": "veg", "allergens": [], "default_budget": None},
+        session_restrictions={"diet": "veg", "allergens": []},
+        conversation_state={
+            "verified_dishes": {
+                "DTEST1": {
+                    "id": "DTEST1",
+                    "name": "Mysore Dosa",
+                    "restaurant_id": "RTEST1",
+                    "price": "100.00",
+                }
+            }
+        },
+        user_message="Add one Mysore Dosa to my cart.",
+        history=[],
+        request_timeout=1,
+        total_timeout=5,
+        llm_max_retries=0,
+        retry_base_delay=0,
+        retry_max_delay=0,
+        correlation_id="duplicate-add-test",
+        max_iterations=4,
+        max_tool_calls=8,
+        emit=emit,
+        on_preview=on_preview,
+        on_tool_result=on_tool_result,
+    )
+    result = asyncio.run(run())
+
+    assert model.calls == 2
+    assert len(mcp.add_calls) == 1
+    assert "identical repeated add was suppressed" in result["response"]
+    assert "two dosas" not in result["response"]
+    assert sum(event["event"] == "cart_updated" for event in events) == 1
+    assert tool_results[1]["status"] == "duplicate_suppressed"
+    assert sum(event["event"] == "tool_call_completed" for event in events) == 2
+
+
+def test_later_cart_failure_does_not_claim_prior_quantity_change_was_undone():
+    class MutationModel:
+        def bind_tools(self, tools):
+            return self
+
+        async def ainvoke(self, messages):
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "update_cart_item",
+                        "id": "update-quantity",
+                        "args": {"dish_id": "DTEST1", "quantity": 2},
+                    },
+                    {
+                        "name": "add_to_cart",
+                        "id": "rejected-add",
+                        "args": {"dish_id": "DTEST2", "quantity": 1},
+                    },
+                ],
+            )
+
+    class CartMCP:
+        model_tool_schemas = [
+            {
+                "name": "add_to_cart",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "dish_id": {"type": "string"},
+                        "quantity": {"type": "integer"},
+                    },
+                    "required": ["dish_id", "quantity"],
+                    "additionalProperties": False,
+                },
+            }
+        ]
+
+        async def call_tool(self, name, arguments):
+            if name == "add_to_cart":
+                raise GenieError(
+                    "BUDGET_EXCEEDED",
+                    "The requested total is over your budget. Your original cart is unchanged.",
+                    422,
+                    {"cart_unchanged": "true"},
+                )
+            assert name == "view_cart"
+            return {
+                "items": [
+                    {
+                        "dish_id": "DTEST1",
+                        "quantity": 1,
+                        "unit_price": "100.00",
+                        "line_total": "100.00",
+                    }
+                ],
+                "total": "100.00",
+            }
+
+    class CartAdapter:
+        def __init__(self):
+            self.updates = []
+
+        async def update_quantity(self, dish_id, quantity, **kwargs):
+            self.updates.append((dish_id, quantity))
+            return {"items": [{"dish_id": dish_id, "quantity": quantity}]}
+
+    async def emit(event):
+        return None
+
+    async def on_preview(preview, cart):
+        return preview
+
+    async def on_tool_result(name, call_id, data):
+        return None
+
+    adapter = CartAdapter()
+    run = build_genie_graph(
+        model=MutationModel(),
+        mcp_client=CartMCP(),
+        cart_adapter=adapter,
+        profile={"diet": "veg", "allergens": [], "default_budget": "500"},
+        session_restrictions={"diet": "veg", "allergens": [], "budget": "500"},
+        conversation_state={
+            "verified_dishes": {
+                "DTEST1": {
+                    "id": "DTEST1",
+                    "name": "Dosa",
+                    "restaurant_id": "RTEST1",
+                    "price": "100.00",
+                },
+                "DTEST2": {
+                    "id": "DTEST2",
+                    "name": "Idli",
+                    "restaurant_id": "RTEST1",
+                    "price": "450.00",
+                },
+            }
+        },
+        user_message="Change the quantity to two and add DTEST2.",
+        history=[],
+        request_timeout=1,
+        total_timeout=5,
+        llm_max_retries=0,
+        retry_base_delay=0,
+        retry_max_delay=0,
+        correlation_id="partial-cart-failure-test",
+        max_iterations=4,
+        max_tool_calls=8,
+        emit=emit,
+        on_preview=on_preview,
+        on_tool_result=on_tool_result,
+    )
+    result = asyncio.run(run())
+
+    assert adapter.updates == [("DTEST1", 2)]
+    assert "earlier cart change succeeded" in result["response"].lower()
+    assert "review your current cart" in result["response"].lower()
+    assert "unchanged" not in result["response"].lower()
+
+
 def test_unexpected_tool_errors_emit_sanitized_terminal_trace():
     class SearchModel:
         def bind_tools(self, tools):
