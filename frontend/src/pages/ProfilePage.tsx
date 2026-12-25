@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Save, ShieldCheck } from 'lucide-react'
 import { errorMessage } from '../api/client'
 import { useAuth } from '../contexts/useAuth'
@@ -14,6 +15,7 @@ const cityOptions = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pu
 
 export function ProfilePage() {
   const { request } = useAuth()
+  const navigate = useNavigate()
   const [profile, setProfile] = useState<Profile | null>(null)
   const [form, setForm] = useState({
     name: '',
@@ -50,15 +52,23 @@ export function ProfilePage() {
     setForm((current) => ({ ...current, [key]: value }))
   }
 
+
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
     setSaved(false)
+
     if (Boolean(form.latitude) !== Boolean(form.longitude)) {
       setError('Enter both location coordinates, or leave both blank.')
       return
     }
+
     setBusy(true)
+
+    const isFirstSetup =
+      profile !== null &&
+      (!profile.city || !profile.delivery_address)
+
     try {
       const payload = {
         name: form.name.trim() || null,
@@ -70,19 +80,26 @@ export function ProfilePage() {
         allergens: form.allergens.split(',').map((value) => value.trim()).filter(Boolean),
         default_budget: form.default_budget ? Number(form.default_budget) : null,
       }
+
       const updated = await request<Profile>('/users/me/profile', {
         method: 'PATCH',
         body: JSON.stringify(payload),
       })
+
       setProfile(updated)
       window.dispatchEvent(new CustomEvent('twiggy-profile-changed'))
       setSaved(true)
+
+      if (isFirstSetup && updated.city && updated.delivery_address) {
+        navigate('/', { replace: true })
+      }
     } catch (cause) {
       setError(errorMessage(cause))
     } finally {
       setBusy(false)
     }
   }
+
 
   return (
     <section className="content-page">
