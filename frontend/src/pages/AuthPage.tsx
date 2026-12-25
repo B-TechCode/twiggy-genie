@@ -61,7 +61,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           <p className="auth-switch">{isRegister ? 'Already have an account?' : 'New to Twiggy Genie?'}{' '}
             <Link to={isRegister ? '/login' : '/register'}>{isRegister ? 'Sign in' : 'Create an account'}</Link>
           </p>
-          <small className="auth-privacy">Your session is kept in this browser tab and sent only to your configured API.</small>
+          <small className="auth-privacy"></small>
         </div>
       </section>
     </main>
