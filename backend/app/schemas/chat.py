@@ -49,6 +49,11 @@ class ToolCallFailedData(BaseModel):
     call_id: str | None = None
 
 
+class RestrictionRefusalData(BaseModel):
+    code: Literal["ALLERGEN_RESTRICTION"]
+    allergen: str
+
+
 class ClarificationRequiredData(BaseModel):
     question: str
 
@@ -96,6 +101,7 @@ class ChatEvent(BaseModel):
         "tool_call_started",
         "tool_call_completed",
         "tool_call_failed",
+        "restriction_refusal",
         "clarification_required",
         "approval_required",
         "cart_updated",
@@ -109,6 +115,7 @@ class ChatEvent(BaseModel):
         | ToolCallStartedData
         | ToolCallCompletedData
         | ToolCallFailedData
+        | RestrictionRefusalData
         | ClarificationRequiredData
         | ApprovalRequiredData
         | CartUpdatedData
@@ -124,6 +131,7 @@ EVENT_DATA_MODELS = {
     "tool_call_started": ToolCallStartedData,
     "tool_call_completed": ToolCallCompletedData,
     "tool_call_failed": ToolCallFailedData,
+    "restriction_refusal": RestrictionRefusalData,
     "clarification_required": ClarificationRequiredData,
     "approval_required": ApprovalRequiredData,
     "cart_updated": CartUpdatedData,

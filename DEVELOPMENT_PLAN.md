@@ -2,7 +2,7 @@
 
 ## Current status
 
-- Phase: 5 - Frontend implementation and local automated verification complete; Phase 6 has not started
+- Phase: 6.3 - Final evaluation documented and reviewed, awaiting staging approval
 - Existing: FastAPI skeleton with `/` and `/api/health`
 - Python: 3.12.1
 - Virtual environment: `backend/.venv`
@@ -214,10 +214,41 @@ third-party exception was silenced.
 
 ## Phase 6 - Evaluation and security
 
-- [ ] Execute at least 25 official intents
-- [ ] Record JSON and readable evaluation reports
-- [ ] Security and guardrail tests
-- [ ] MCP Inspector verification
+- [x] Reusable authenticated evaluation runner selects 25 official intents by default and supports all 40
+- [x] Deterministic checks use structured tool results, cart/order state and approval state
+- [x] Multi-turn follow-ups and opt-in structured approval support
+- [x] JSON and Markdown reports include sanitized scenario failures and measured metrics when available
+- [x] Existing backend security tests reused for diet/Jain/allergen/budget, injection, cross-user isolation, expiry, replay and high-value approval
+- [x] Deterministic runner tests use mocked HTTP; no Gemini requests
+- [x] Plan-only preflight report records 25 selected, 0 executed, 25 skipped and no measured metrics
+- [x] Preserve the 25-scenario live baseline and verify Phase 6.1 corrections offline
+- [x] Preserve Phase 6.1 live results (15/25 passes, 3 application failures, 7 skipped)
+- [x] Reproduce and correct scenarios 3, 12 and 19 at the authenticated SSE endpoint
+- [x] Add targeted selection, coverage, overall pass rate and independent constraint counts
+- [x] Verify 27 focused tests and 125 backend tests against temporary SQLite
+- [x] Run the nine targeted scenarios using the Phase 6.2 README command
+- [x] Run the full 25-scenario evaluation separately and review unverified checks
+- [ ] Repeat MCP Inspector verification for Phase 6
+- [ ] Token usage/cost measurement; current API does not expose provider usage
+
+The official scenario 5 profile budget is ₹400 while its expectation asks for a second approval
+above ₹2,000. The evaluator does not rewrite official inputs; this scenario may not reach the
+expected approval state. Evaluation users and orders persist, so run against a dedicated isolated
+SQLite database. PostgreSQL runtime compatibility remains unverified.
+
+### Phase 6.3 completion, 25 December 2026
+
+- [x] Verify [final results](evals/reports/final/phase6-2.md) and prepare sanitized copies.
+- [x] Record 25 attempts, 15 passes, zero failures and ten unverified scenarios. Overall pass rate and coverage were 60% each. Verified success was 100% among 15 outcomes.
+- [x] Record three safe refusals, zero detected violations in 21 assessed scenarios and seven unverified constraint checks.
+- [x] Record mean tool calls of 3.84, mean latency of 13,906.4 ms, p95 latency of 48,875 ms and zero terminal provider or application failures.
+- [x] Retain prior regression evidence of 125 backend and 8 frontend tests passed.
+
+Remaining limitations include insufficient recommendation and order evidence, the scenario 5
+budget conflict and unavailable Spice House 7 in scenario 6. Operator-reported Gemini 503,
+504 and timeout errors recovered through retries. The MCP SDK standalone SSE writer produced
+a cleanup `ClosedResourceError`. Token usage and cost remain unavailable. Production PostgreSQL
+compatibility remains unverified. No deployment work was undertaken in this review.
 
 ## Phase 7 - Deployment and submission
 

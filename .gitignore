@@ -59,9 +59,32 @@ cover/
 .env
 .env.*
 !.env.example
+*.env
+.envrc.local
+*.pem
+*.p12
+*.pfx
+*.key
+*.jks
+credentials*.json
+*service-account*.json
+*service_account*.json
+secrets*.json
+.aws/
+.gcloud/
+.npmrc
+*.tmp
+*.temp
+*.bak
+*.tsbuildinfo
 
 # Local databases and virtual environments
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.db3
+*.db3-*
 *.sqlite*
 backend/.venv/
 frontend/node_modules/
@@ -203,6 +226,14 @@ dmypy.json
 
 # pytype static type analyzer
 .pytype/
+
+# Local evaluation inputs and raw outputs. Publish only reviewed snapshots.
+/evals/*.local.json
+/evals/reports/*
+!/evals/reports/final/
+/evals/reports/final/*
+!/evals/reports/final/phase6-2.json
+!/evals/reports/final/phase6-2.md
 
 # Cython debug symbols
 cython_debug/

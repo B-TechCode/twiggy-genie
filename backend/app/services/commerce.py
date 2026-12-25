@@ -275,7 +275,8 @@ def get_menu(
     restaurant_id: str,
     filters: MenuFilters,
 ) -> dict:
-    if db.get(Restaurant, restaurant_id) is None:
+    restaurant = db.get(Restaurant, restaurant_id)
+    if restaurant is None:
         raise CommerceError(404, "Restaurant not found")
     profile = user.profile if user is not None else None
     requested_diet = filters.diet.strip().lower() if filters.diet else None
@@ -302,6 +303,18 @@ def get_menu(
         for dish in db.scalars(statement)
         if _matches_dish(dish, profile, requested_diet, allergens)
     ]
+    user_lat, user_lng = _coordinates(profile, None, None)
+    center = CITY_CENTERS.get(restaurant.city, (None, None))
+    lat = restaurant.latitude if restaurant.latitude is not None else center[0]
+    lng = restaurant.longitude if restaurant.longitude is not None else center[1]
+
+    def delivery_minutes(dish: Dish) -> int | None:
+        if None in (user_lat, user_lng, lat, lng, dish.prep_minutes):
+            return None
+        return calculate_eta_minutes(
+            dish.prep_minutes, lat, lng, user_lat, user_lng, get_settings().delivery_speed_kmh,
+        )["eta_minutes"]
+
     start = (filters.page - 1) * filters.page_size
     return {
         "restaurant_id": restaurant_id,
@@ -319,6 +332,7 @@ def get_menu(
                 "allergens": dish.allergens,
                 "spice_level": int(dish.spice_level) if dish.spice_level else 0,
                 "prep_minutes": dish.prep_minutes,
+                "estimated_delivery_minutes": delivery_minutes(dish),
                 "rating": float(dish.rating) if dish.rating is not None else None,
                 "is_available": dish.is_available,
             }

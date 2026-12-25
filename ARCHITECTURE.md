@@ -120,3 +120,86 @@ executes `place_order`.
   never replays commerce operations.
 - The SSE runtime and HTTP adapter emit no more than one terminal `done`. A disconnected consumer
   cancels the runtime, which unwinds the MCP session and releases the conversation lock.
+
+  ## Phase 6 evaluation
+
+  `evals/run_evaluation.py` is a separate client of the authenticated FastAPI chat API. It creates an
+  evaluation identity from each official scenario profile, creates a conversation, consumes chat SSE
+  and inspects authenticated cart/order/conversation state. The chat agent invokes its normal
+  user-bound MCP session; the evaluator does not call commerce MCP tools directly or retry requests.
+  Optional scenario-keyed follow-ups model distinct chat turns. Structured checkout approval is
+  disabled unless explicitly requested, and high-value approval follows the backend two-stage
+  workflow.
+
+  The runner checks structured tool output, persisted cart/order state and approval events rather than
+  using assistant prose as the sole oracle. Reports omit tokens, conversation/approval identifiers and
+  assistant text. Latency and tool-call counts are measured during a live run; provider token usage and
+  cost are marked unavailable because the chat API does not expose them. `--plan-only` produces a
+  report without making network requests. Automated runner tests mock HTTP and therefore validate
+  runner logic only; they are not evidence of a successful live Gemini evaluation. Existing backend
+  security tests remain the source of regression coverage for isolation, replay, expiration and
+  guardrails.
+
+### Phase 6.1 evidence and safety
+
+A quantity request reads the authenticated cart before inference. A single item or an
+unambiguous reference in the message or history identifies the target. The graph restricts
+updates to that ID. Unresolved requests return a question through the runtime's
+`clarification_required` event. Direct requests for recognized restricted ingredients can emit
+`restriction_refusal`. Catalogue filtering and mutation checks continue independently.
+
+For recognized meal searches the graph can retrieve up to three filtered menus within the
+turn's tool limit. Automatic results enter model context and SSE traces without inventing
+model tool calls. Recommendation scoring checks for a named compatible menu item in the
+reply. This name match cannot establish all aspects of semantic relevance.
+
+An attempt starts with a chat submission. Setup failures are reported separately from
+attempts. Task success uses verified passes divided by verified passes plus verified failures.
+Provider and application failures remain visible outside that denominator. Missing required
+evidence yields an unverified check. A failed check takes precedence over missing evidence.
+A structured refusal can satisfy a refusal expectation while dish eligibility remains
+unverified. The safe refusal count overlaps scenario statuses. The Phase 6.1 violation rate used
+verified scenarios with at least one evaluated constraint. Historical baseline percentages
+use the earlier scoring rules.
+
+### Phase 6.2 stream and reporting changes
+
+The chat endpoint validates each runtime event via `EVENT_DATA_MODELS` and `ChatEvent`.
+Both now accept `restriction_refusal` with an allergen and the literal code
+`ALLERGEN_RESTRICTION`. The runtime follows it with the assistant delta and one completed
+`done` event. A refusal alone still cannot verify dish-level allergen evidence.
+
+Menu results include an estimated delivery time based on preparation and travel when inputs
+are available. A single empty cuisine search for an allergen-restricted meal can trigger one
+read-only alternative search within the tool budget. It removes the cuisine filter, retains
+safety restrictions and requests filtered menus. A blocked add can present the proposed dish
+from the current filtered menu while leaving the cart unchanged. No new MCP tools were added.
+
+Report schema 1.1 uses attempted scenarios as the denominator for overall pass rate and
+verified outcome coverage. The existing JSON field `task_success_rate_pct` measures verified
+passes over verified outcomes. Constraint scoring includes attempts with a measured check
+even when another check leaves task completion unverified. Unverified constraint checks are
+counted individually. Missing checks during request failures are outside that count.
+Per-scenario counts record empty searches, distinct menu dishes with evidence and blocked
+cart changes. These diagnostics do not grant task credit.
+
+### Final Phase 6 evidence and operational limits
+
+The [sanitized snapshot](evals/reports/final/phase6-2.json) retains aggregate metrics,
+official scenario IDs, numeric diagnostics and structured checks. It omits raw transport,
+message and session data. The Markdown summary renders the same checks. Git excludes
+working reports, databases and local input files.
+
+The full run recorded 25 attempts, 15 passes, zero failures and ten skipped outcomes.
+Overall pass rate and coverage were each 15/25 (60%). Verified task success was
+15/15 (100%). Three safe refusals lacked separate dish evidence. Zero violations
+were detected across 21 scenarios with evaluated constraints. Seven individual constraint
+checks remained unverified. Scenario 5 kept the INR 400 cap despite the above-INR 2,000
+approval expectation. Scenario 6 named an unavailable restaurant. Some recommendations
+and order preparations lacked sufficient evidence. See the [scenario breakdown](README.md#why-ten-scenarios-remain-unverified).
+
+The mean was 3.84 tool calls and 13,906.4 ms per scenario. P95 latency was 48,875 ms.
+The run ended with zero provider and zero application failures. Operator observations
+included recovered Gemini 503, 504 and timeout errors during retries and an MCP SDK
+standalone SSE writer `ClosedResourceError` during cleanup. The report does not measure
+retry frequency, Gemini token usage or cost. PostgreSQL production behavior is unverified.

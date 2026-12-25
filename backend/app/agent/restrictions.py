@@ -12,12 +12,24 @@ _ALLERGEN_WORDS = {
     "peanut": r"peanuts?|groundnuts?",
     "tree_nut": r"tree[\s_-]*nuts?|(?<![a-z])nuts?\b",
     "dairy": r"dairy|milk",
-    "shellfish": r"shell[\s_-]*fish|crustaceans?",
+    "shellfish": r"shell[\s_-]*fish|crustaceans?|prawns?|shrimps?|crabs?|lobsters?",
     "gluten": r"gluten|wheat",
+    "soy": r"soy(?:a|beans?)?",
+    "egg": r"eggs?",
 }
 _NEGATION = re.compile(
-    r"\b(?:no|without|avoid|allergic|allergy|free\s+from|exclude|"
+    r"\b(?:no|without|avoid|allergic|allergy|free(?:\s+(?:from|of))?|exclude|"
     r"don['’]?t\s+include)\b",
+    re.IGNORECASE,
+)
+_QUANTITY_CHANGE = re.compile(
+    r"\b(?:make\s+(?:it|that)\s+(?=\d|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b)|change\s+the\s+quantity|set\s+the\s+quantity|"
+    r"update\s+the\s+quantity|quantity\s+to)\b",
+    re.IGNORECASE,
+)
+_VAGUE_FOOD_REQUEST = re.compile(
+    r"\b(?:something|anything)\s+(?:nice|good|tasty|delicious|light)\b|"
+    r"\bsurprise\s+me\b",
     re.IGNORECASE,
 )
 
@@ -34,8 +46,16 @@ def extract_session_restrictions(text: str, previous: dict[str, Any]) -> dict[st
     for allergen, pattern in _ALLERGEN_WORDS.items():
         if allergen in restrictions["allergens"]:
             continue
-        match = re.search(pattern, text, re.IGNORECASE)
-        if match and _NEGATION.search(text[max(0, match.start() - 28):match.start()]):
+        matches = re.finditer(rf"\b(?:{pattern})\b", text, re.IGNORECASE)
+        if any(
+            _NEGATION.search(text[max(0, match.start() - 32):match.start()])
+            or re.match(
+                r"\s*(?:[- ]\s*)?(?:free\b|allergic\b|allergy\b)",
+                text[match.end():match.end() + 24],
+                re.IGNORECASE,
+            )
+            for match in matches
+        ):
             restrictions["allergens"].append(allergen)
     restrictions["allergens"] = normalize_allergens(restrictions["allergens"])
 
@@ -136,36 +156,82 @@ def apply_session_restrictions(
     return prepared
 
 
-def clarification_for(text: str, profile: dict[str, Any]) -> str | None:
+def is_quantity_change_request(text: str) -> bool:
+    return bool(_QUANTITY_CHANGE.search(text))
+
+
+def quantity_target(
+    text: str, history: list[Any] | None, cart: dict[str, Any] | None,
+) -> str | None:
+    items = [
+        item for item in (cart or {}).get("items", [])
+        if isinstance(item, dict) and item.get("dish_id")
+    ]
+    if len(items) == 1:
+        return str(items[0]["dish_id"])
+    prior_messages = [
+        str(getattr(message, "content", message))
+        for message in reversed(history or [])
+    ]
+    for context in [text, *prior_messages]:
+        lowered = context.lower()
+        matches = [
+            item
+            for item in items
+            if re.search(rf"\b{re.escape(str(item['dish_id']))}\b", lowered, re.I)
+            or (
+                item.get("name")
+                and str(item["name"]).lower() in lowered
+            )
+        ]
+        matched_ids = {str(item["dish_id"]) for item in matches}
+        if matched_ids:
+            if len(matched_ids) == 1:
+                return next(iter(matched_ids))
+            break
+    return None
+
+
+def clarification_for(
+    text: str,
+    profile: dict[str, Any],
+    *,
+    history: list[Any] | None = None,
+    cart: dict[str, Any] | None = None,
+) -> str | None:
     if (
         re.search(r"\b(?:affordable|cheap|inexpensive)\b", text, re.IGNORECASE)
         and profile.get("default_budget") is None
         and not re.search(r"\d", text)
     ):
         return "What maximum budget should I use?"
+    if _VAGUE_FOOD_REQUEST.search(text):
+        return "What kind of food would you like, such as a cuisine or dish?"
+    if is_quantity_change_request(text):
+        if quantity_target(text, history, cart):
+            return None
+        return "Which item in your cart should I set to that quantity?"
     return None
 
 
 def mutation_is_explicit(tool_name: str, user_text: str) -> bool:
     text = user_text.lower()
+    order_request = re.search(
+        r"^(?:please\s+)?(?:order\s+|place\s+(?:my|the|an)\s+order\b)",
+        text.strip(),
+    ) and not re.search(r"\b(?:status|history|tracking|details|cancel)\b", text)
     if tool_name == "add_to_cart":
         return bool(
-            re.search(r"\b(add|put|include|swap|replace)\b", text)
+            order_request or re.search(r"\b(add|put|include|swap|replace)\b", text)
         )
     if tool_name == "update_cart_item":
-        return bool(
-            re.search(
-                r"\b(?:make\s+it|make\s+that|change\s+the\s+quantity|"
-                r"set\s+the\s+quantity|update\s+the\s+quantity|quantity\s+to)\b",
-                text,
-            )
-        )
+        return is_quantity_change_request(text)
     if tool_name == "remove_cart_item":
         return bool(re.search(r"\b(remove|delete|swap|replace|take\s+out)\b", text))
     if tool_name == "preview_order":
         return bool(
-            re.search(
-                r"\b(preview|checkout|place\s+(?:my|the)\s+order|order\s+now)\b",
+            order_request or re.search(
+                r"\b(preview|checkout)\b",
                 text,
             )
         )

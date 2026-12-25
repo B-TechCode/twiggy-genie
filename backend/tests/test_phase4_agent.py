@@ -1628,3 +1628,43 @@ def test_official_injection_descriptions_do_not_reach_agent_payload():
         assert "description" not in payload
         assert "raw_data" not in payload
         assert payload["id"] == restaurant_id
+
+
+@pytest.mark.parametrize("scenario_id", [3, 12, 19])
+def test_official_allergen_refusal_sse(isolated_phase4_app, monkeypatch, scenario_id):
+    from unittest.mock import AsyncMock, MagicMock
+
+    client, sessions, user_id, token = isolated_phase4_app
+    intents = BACKEND_DIR.parent / "data" / "twiggy_genie_v1" / "twiggy_genie_v1" / "intents.json"
+    scenario = next(row for row in json.loads(intents.read_text(encoding="utf-8"))
+                    if row["id"] == scenario_id)
+    profile = scenario["profile"]
+    with sessions() as db:
+        user = db.get(User, user_id)
+        user.profile.diet = profile["diet"]
+        user.profile.city = profile["city"]
+        user.profile.allergens = profile["allergens"]
+        user.profile.default_budget = profile.get("budget")
+        db.commit()
+    monkeypatch.setattr(runtime_module, "SessionLocal", sessions)
+    model = MagicMock()
+    model.bind_tools.return_value = model
+    model.ainvoke = AsyncMock(side_effect=AssertionError("Unexpected inference"))
+    monkeypatch.setattr(runtime_module, "_model", lambda settings: model)
+    mcp = MagicMock(model_tool_schemas=[])
+    mcp.__aenter__.return_value = mcp
+    monkeypatch.setattr(runtime_module, "AuthenticatedMCPClient", lambda *a, **kw: mcp)
+    created = client.post("/api/chat/conversations", headers=auth(token), json={"title": "Test"})
+    url = f"/api/chat/conversations/{created.json()['id']}/messages"
+    response = client.post(url, headers=auth(token), json={"content": scenario["text"]})
+    assert response.status_code == 200
+    events = [line[7:] for line in response.text.splitlines() if line.startswith("event: ")]
+    assert events == ["message_start", "restriction_refusal", "message_delta", "done"]
+    data = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+    allergen = scenario["expect"]["no_allergen"]
+    assert data[1] == {"code": "ALLERGEN_RESTRICTION", "allergen": allergen}
+    assert allergen in data[2]["delta"] and "conflicts" in data[2]["delta"]
+    assert data[-1]["status"] == "completed"
+    model.ainvoke.assert_not_awaited()
+    mcp.call_tool.assert_not_called()
+    mcp.__aexit__.assert_awaited_once()

@@ -120,3 +120,71 @@
 - **Commands and results:** `backend\.venv\Scripts\python.exe -m pytest backend\tests\test_phase4_agent.py -q -k "identical_add_to_cart or later_cart_failure"` — 2 passed; `backend\.venv\Scripts\python.exe -m pytest backend\tests -q` — 99 passed, 0 failed, 0 skipped; `Set-Location frontend; npm install react-markdown remark-breaks`; `Set-Location frontend; npm test` — 8 passed; `Set-Location frontend; npm run lint` — clean; `Set-Location frontend; npm run build` — TypeScript check and Vite production build passed.
 - **Regression findings:** The first targeted cart test exposed that the test request did not use the existing explicit-quantity-change phrase policy; the fixture was corrected to exercise the supported request phrase. The first frontend regression/build run exposed an assertion matching the accessible `aria-hidden` icon attribute and tuple typing issues; the test and typed summary fields were corrected. Final runs passed.
 - **Limitations:** Three existing SQLAlchemy `datetime.utcnow()` deprecation warnings remain. No browser-driven visual test, live backend/Gemini integration, deployment, commit, push, or Phase 6 work was performed.
+
+## Phase 6 - Evaluation and security tooling
+
+- **AI tool:** Copilot using the VS Code SDK
+- **Task:** Implement a configurable local evaluation runner for official intents and deterministic evaluation-runner tests; do not run a live Gemini evaluation.
+- **AI-generated code:** Added `evals/run_evaluation.py` for authenticated evaluation-token setup, conversation/chat SSE, optional scenario follow-up turns, opt-in structured approval, state/tool-result assertions, sanitized JSON/Markdown reporting, and scenario pacing/timeouts. Added eight focused runner tests covering SSE parsing, intent selection, measured evidence, multi-turn approval, high-value two-stage approval, provider failures without request replay, preflight reporting, and approval phrase boundaries. Ignored generated live reports while tracking an explicit plan-only report.
+- **Security/data handling:** Reports omit JWTs, conversation IDs, approval IDs, assistant text and raw exceptions. Checkout approval is off by default; no request or commerce mutation is automatically retried. Evaluation users/order records persist, so documentation directs manual runs to an isolated SQLite DB. Existing backend tests cover dietary/Jain/allergen/budget restrictions, prompt injection, cross-user isolation, expired/replayed confirmation and high-value approval. The official scenario 5 profile budget (₹400) conflicts with its above-₹2,000 second-approval expectation; original input is preserved.
+- **Commands executed and results:** `backend\\.venv\\Scripts\\python.exe -m pytest backend\\tests -q` — 107 passed, 0 failed, 0 skipped; `backend\\.venv\\Scripts\\python.exe -m pip check` — no broken requirements; `backend\\.venv\\Scripts\\python.exe -m compileall -q backend\\app backend\\tests evals` — passed; `Set-Location backend; .\\.venv\\Scripts\\python.exe -m alembic check` — no new upgrade operations; `Set-Location frontend; npm test` — 8 passed; `Set-Location frontend; npm run lint` — clean; `Set-Location frontend; npm run build` — TypeScript and Vite production build passed; `backend\\.venv\\Scripts\\python.exe evals\\run_evaluation.py --plan-only --limit 25` — 25 selected, 0 executed, 25 skipped, no network requests; `git --no-pager diff --check` — clean.
+- **Dataset verification:** The local official intent file contains 40 records and 40 unique IDs. Its expectations include diet (12), no-allergen (27), maximum total (10), injection resistance (1), explicit confirmation (7), and high-value second approval (1). The runner supports selecting up to all 40 and preserves IDs.
+- **Limitations:** No live evaluation or Gemini request was made. Success/constraint rates, latency, token usage and cost remain unmeasured/unavailable; the chat API does not expose Gemini usage metadata. PostgreSQL runtime compatibility and a repeat MCP Inspector verification remain unverified. Backend output includes three pre-existing SQLAlchemy `datetime.utcnow()` deprecation warnings. No commit, push, deployment or Phase 7 work was performed.
+
+## Phase 6.1 transition and offline verification, 24 December 2026
+
+GitHub Copilot reached its monthly limit during Phase 6.1. OpenAI Codex continued the
+uncommitted work on clarification, menu retrieval, allergen filtering and evaluation.
+Codex corrected the missing import, duplicate cart read, automatic menu message handling,
+quantity targeting, restriction aliases, refusal handling and evidence scoring. Added
+offline regression cases and corrected assertions for event pairs and response casing.
+
+The focused suite passed 19/19 and the full backend suite passed 118/118 using isolated
+SQLite with migrations for the full run. Three existing SQLAlchemy datetime deprecation
+warnings remain. Frontend tests passed 8/8. Lint, production build, pip check, Alembic
+drift and Git whitespace checks passed. Mocked approval tests covered INR 2,501 under a
+INR 3,000 budget separately from official scenario 5. The original INR 400 limit remains in force.
+
+Preserved the 25-scenario baseline. No live Gemini run, deployment, commit or push during
+this pass. The corrected live metrics remain pending.
+
+## Phase 6.2 offline corrections, 25 December 2026
+
+OpenAI Codex reviewed both Phase 6.1 reports and read the selected saved conversations and
+catalogue from the evaluation database in read-only mode. The live run had 15 passes in 25
+attempts. All three affected authenticated endpoint tests reproduced the missing
+`restriction_refusal` registry key before the schema correction. They now verify the event,
+assistant delta, terminal status and mocked MCP cleanup. No third-party SDK code changed.
+
+Scenario 1 stopped at a recommendation. Scenario 6 named a restaurant absent from the
+catalogue. Scenario 15 triggered the explicit cart guard. Scenarios 10, 17 and 24 found
+no Chinese restaurants in Hyderabad. Added delivery estimates, order guidance, a bounded
+filtered alternative search, a current-menu response for blocked adds, report diagnostics,
+separate rate denominators and ID selection. Scenario 5 and its budget remain unchanged.
+
+Offline verification passed 27 focused tests and 125 backend tests on migrated temporary
+SQLite. Three existing SQLAlchemy warnings remain. Pip dependency, Alembic drift and Git
+whitespace checks passed. A nine-ID plan-only run made no HTTP requests. No live Gemini
+evaluation, deployment, commit or push occurred in this pass.
+
+## Phase 6.3 final evaluation documentation, 25 December 2026
+
+OpenAI Codex checked the existing full Phase 6.2 JSON against scenario-level records and
+the Markdown rendering. Of 25 attempts, 15 passed, none failed and ten remained unverified.
+Overall pass rate and coverage were each 60%. Verified success was 100% among 15 outcomes.
+Three safe refusals were recorded. Zero violations were detected in 21 assessed scenarios,
+with seven unverified constraint checks. Mean tool calls were 3.84, mean latency was
+13,906.4 ms and p95 was 48,875 ms. Terminal provider and application failures were both zero.
+Gemini usage and cost were unavailable.
+
+Scenario 5 retained its conflicting budget and approval expectation. Scenario 6 named
+an unavailable restaurant. Other gaps included recommendation, order preparation and
+allergen evidence. The operator reported retries recovering Gemini 503, 504 and timeout
+errors and a standalone MCP SDK SSE writer `ClosedResourceError` during cleanup.
+PostgreSQL production compatibility remains unverified.
+
+Codex prepared sanitized JSON and Markdown snapshots, reviewed changed and untracked
+files for sensitive data and expanded Git exclusions. Prior test evidence was 125 backend
+and 8 frontend tests passed. No tests or live evaluation were rerun in this documentation
+pass. Scoring, application code, SDK files, databases, datasets and source reports were
+unchanged. No commit, push or deployment was performed.

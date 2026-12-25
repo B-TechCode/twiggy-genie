@@ -9,6 +9,12 @@ CONFLICT = 409
 
 
 ALLERGEN_ALIASES = {
+    "eggs": "egg",
+    "soya": "soy",
+    "soybean": "soy",
+    "soybeans": "soy",
+    "groundnuts": "peanut",
+    **dict.fromkeys(("prawn", "prawns", "shrimp", "shrimps", "crab", "crabs", "lobster", "lobsters"), "shellfish"),
     "peanuts": "peanut",
     "groundnut": "peanut",
     "nut": "tree_nut",

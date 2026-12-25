@@ -469,4 +469,141 @@ strict TypeScript check and Vite production build passed. The targeted correctio
 the backend suite: 99 passed, 0 failed, 0 skipped (three existing SQLAlchemy deprecation warnings).
 Tests use mocked HTTP responses and local stream chunks; they do not call Gemini or a live backend.
 No browser-driven testing, deployment, or live authenticated frontend integration was performed.
-Phase 6 has not started.
+See Phase 6 below for the separate live evaluation results.
+
+## Phase 6 evaluation
+
+### Final live results, 25 December 2026
+
+**15 of 25 attempts passed (60% overall).** All 15 verified outcomes passed. The other
+10 attempts remain unverified and count toward the overall denominator. See the sanitized
+[Markdown report](evals/reports/final/phase6-2.md) and [JSON report](evals/reports/final/phase6-2.json).
+
+| Measure | Final Phase 6.2 run |
+|---|---:|
+| Attempted / passed / failed / skipped | 25 / 15 / 0 / 10 |
+| Verified outcome coverage | 15/25 (60%) |
+| Verified task success | 15/15 (100%) |
+| Safe refusals, included in the skipped count | 3 |
+| Detected violations among scenarios with evaluated constraints | 0/21 |
+| Unverified constraint checks | 7 |
+| Mean tool calls per scenario | 3.84 |
+| Mean / p95 latency | 13,906.4 / 48,875 ms |
+| Terminal provider / application failures | 0 / 0 |
+| Gemini token usage and cost | Unavailable |
+
+#### Why ten scenarios remain unverified
+
+| Official ID | Missing evidence or limitation |
+|---|---|
+| 1 | A recommendation lacked a changed cart, itemized preview or approved order. |
+| 3, 12, 19 | Safe refusals left no dish-level allergen evidence. |
+| 5 | The INR 400 budget takes precedence over the expectation of another approval above INR 2,000. The separate compatible-budget regression covers that flow. |
+| 6 | Spice House 7 was unavailable. Neither order preparation nor allergen eligibility could be verified. |
+| 10, 17, 24 | Menu results did not establish a structured refusal or a named compatible alternative. |
+| 20 | The reply and persisted state did not establish a named compatible dish or qualifying cart/order action. |
+
+The operator reported transient Gemini 503, 504 and timeout errors recovered by retries,
+plus an MCP SDK standalone SSE writer `ClosedResourceError` during cleanup. The report
+counts terminal failures only. The SDK remains unchanged. PostgreSQL production runtime
+compatibility remains unverified. The last offline runs passed 125 backend tests and
+8 frontend tests. The frontend result predates Phase 6.2.
+
+### Runner and earlier results
+
+`evals/run_evaluation.py` runs official `intents.json` scenarios through the authenticated evaluation
+token, conversation/chat SSE and configured MCP-backed agent workflow. It selects 25 official
+scenarios by default (up to all 40), supports per-scenario follow-up turns, and optionally performs
+structured approval only with the explicit `--approve-checkouts` flag. The runner does not retry
+requests or commerce mutations. It records deterministic checks against structured tool results,
+cart/order state and approval state, with sanitized JSON and Markdown reports under
+`evals/reports/`. Tokens, conversation IDs, approval IDs and assistant text are not included.
+
+Raw run directories are local and ignored by Git. The saved `phase6-preflight` reports record a plan-only run: 25 selected, 0 executed and all
+metrics unmeasured. The later live baseline in `evals/reports/baseline-25.{json,md}` recorded
+10 passed, 11 failed and 4 skipped across 25 attempts, with 47.62% task success, 28.57% reported
+constraint violations and no provider or application failures. The Phase 6.1 results are summarized below. Token usage and cost are unavailable through
+the current chat API contract. Constraint-violation rate is calculated only over scenarios where
+at least one constraint check was actually evaluated. Existing backend tests cover prompt injection,
+cross-user isolation, expired/replayed confirmation, dietary/allergen/budget restrictions and
+high-value approval; the evaluation runner has separate deterministic HTTP-mocked tests.
+
+From the repository root, with the backend virtual environment and local Gemini configuration
+already set up, an isolated SQLite evaluation database can be used as follows. Run the server in a
+separate PowerShell window:
+
+```powershell
+Set-Location backend
+$env:DATABASE_URL = "sqlite:///./twiggy-eval-$([guid]::NewGuid()).db"
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe ..\scripts\seed_dataset.py
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Then run 25 scenarios (or `--limit 40` for all 40) from another window:
+
+```powershell
+Set-Location D:\India-AI-Open\twiggy-genie
+backend\.venv\Scripts\python.exe evals\run_evaluation.py --limit 25 --timeout-seconds 90 --delay-seconds 3 --output-dir "evals\reports\full-$([guid]::NewGuid())"
+```
+
+Provide a local JSON file to send follow-up turns, keyed by official scenario ID, with
+`--followups .\evals\followups.local.json`. Checkout approval is off by default; adding
+`--approve-checkouts` may create simulated orders. Evaluation data is persistent in the selected
+database, so use the isolated database rather than development data. A known official-data
+inconsistency is scenario 5: its ₹400 profile budget conflicts with its expectation of a second
+approval above ₹2,000; the runner preserves both source fields and reports the observed outcome
+rather than changing the official profile.
+
+### Phase 6.1 local verification (24 December 2026)
+
+- Official local intents: 40 records with 40 unique IDs; default preflight selects IDs 1–25.
+- Plan-only report: 25 selected, 0 executed, 0 passed, 0 failed and 25 skipped; all runtime
+  metrics are explicitly unmeasured.
+- Focused tests passed 19/19. Full backend suite passed 118/118 on migrated temporary SQLite (three pre-existing SQLAlchemy `datetime.utcnow()`
+  deprecation warnings); evaluation-runner tests use mocked HTTP, not Gemini.
+- Frontend: 8 tests passed; lint and production build passed.
+- `pip check`, Alembic drift check and `git diff --check` passed.
+- PostgreSQL runtime
+  compatibility and a repeated MCP Inspector run remain unverified.
+
+The mocked high-value test uses a INR 2,501 order and a INR 3,000 budget. It requires two distinct
+approval requests and observes the intermediate waiting state. Scenario 5 retains its INR 400 cap.
+An enforced budget rejection cannot establish that the second approval was exercised.
+
+For an isolated backend regression run, start at the repository root in a separate PowerShell window.
+
+```powershell
+$env:DATABASE_URL = "sqlite:///" + [IO.Path]::GetTempPath().Replace('\','/') + [guid]::NewGuid().ToString() + ".db"
+Set-Location backend
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic check
+Set-Location ..
+backend\.venv\Scripts\python.exe -m pytest backend\tests -q
+```
+
+### Phase 6.2 verification (25 December 2026)
+
+The preserved `evals/reports/phase6-1/latest.json` and `latest.md` record 25 attempts,
+15 passes, 3 application failures, 0 provider failures and 7 skips. Overall success was
+**60%** (15/25). Verified task success was **100%** (15/15) with **60% coverage** (15/25).
+The earlier report detected zero violations in 11 scored scenarios. Six individual constraint
+checks were unverified across scenarios 10, 17 and 24. Failed requests produced no completed
+constraint assessment. The final run is summarized above.
+
+The authenticated endpoint now serializes structured allergen refusals. Offline checks passed
+27 focused tests and 125 backend tests with three existing SQLAlchemy deprecation warnings.
+Dependency, migration drift and whitespace checks passed.
+
+With a new isolated evaluation server running as described above, use this smaller live run
+from the repository root. It leaves the Phase 6.1 reports intact. The first three IDs cover
+the SSE failures. The remaining IDs cover actionable skips. Scenario 5 remains in the full
+run with the original INR 400 limit.
+
+```powershell
+backend\.venv\Scripts\python.exe evals\run_evaluation.py --scenario-ids 3 12 19 1 6 15 10 17 24 --timeout-seconds 90 --delay-seconds 3 --output-dir "evals\reports\targeted-$([guid]::NewGuid())"
+```
+
+Use either `--scenario-ids` or `--limit`. IDs are unique, validated and run in the supplied
+order. Add `--plan-only` for an offline selection check. A live run can consume provider quota.
+Use a fresh output directory for each run to retain previous results.

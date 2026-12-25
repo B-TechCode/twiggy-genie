@@ -1182,6 +1182,8 @@ def test_shared_service_entry_points_cover_mcp_operations(isolated_app):
         assert commerce_services.view_cart(db, user)["items"] == added["items"]
 
         preview = commerce_services.preview_order(db, user)
+        selected = next(dish for dish in menu["items"] if dish["id"] == "DTEST1")
+        assert selected["estimated_delivery_minutes"] == preview["estimated_delivery_minutes"]
         order = commerce_services.place_order(
             db,
             user,
