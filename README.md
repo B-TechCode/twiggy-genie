@@ -14,9 +14,15 @@ A request like “Find a Jain lunch under ₹300 and avoid soy” combines perso
 
 ## Deployment and evidence
 
-The owner reports that [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) deployed on 26 December 2026 at 4:29 PM IST after JWT signing secret rotation. Fresh authentication and an incognito walkthrough on this deployment are pending. Dedicated demo credentials are also pending.
+Render deployed [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) successfully on 26 December 2026 at 4:29 PM IST. The participant replaced the JWT signing secret before deployment. Fresh authentication passed. Rejection of tokens signed with the previous secret was not independently verified.
 
-Before this redeployment, the owner verified public MCP initialization, eight-tool discovery, authenticated search and cart operations, natural-language ordering, budget rejection, explicit approval, placement, tracking and cancellation. A replay returned `CONFIRMATION_REPLAYED` and history showed no duplicate. These checks predate rotation.
+The participant verified the following in production.
+
+- **Health and access.** `GET /api/health` returned `healthy`. Fresh evaluation token generation passed, and the participant created and tested the **Twiggy Demo** account.
+- **Public MCP.** The `initialize` request returned HTTP 200, the `notifications/initialized` notification returned HTTP 202, and `tools/list` discovered all eight mandatory tools.
+- **Ordering.** Restaurant search, adding to the cart, budget enforcement, order preview, explicit confirmation, tracking and cancellation passed.
+
+On the earlier deployment, replaying a consumed confirmation returned `CONFIRMATION_REPLAYED` and order history showed no duplicate. That check concerns order confirmation, separate from JWT rotation.
 
 | Layer | Implementation |
 |---|---|
@@ -27,6 +33,8 @@ Before this redeployment, the owner verified public MCP initialization, eight-to
 | Tests | pytest, Vitest, TypeScript production build and Oxlint |
 
 ## Try the application
+
+Evaluators can self-register in the web app. For an isolated API or MCP session, use [the evaluation-token endpoint](#mcp-evaluator-guide). Each call creates a separate user and cart. If the submission form requires a test login, provide Twiggy Demo access through its private evaluator channel. Credentials are excluded from this repository.
 
 1. Open the [frontend](https://twiggy-genie-lime-eight.vercel.app). Allow time for Render to wake up. Register a fresh test user or sign in, then save a supported city, a fictional address, vegetarian diet and ₹500 budget in Preferences.
 2. Ask “Suggest a vegetarian dinner under ₹350.” Open a tool trace. Select an actual dish returned by the menu and ask to add one serving.

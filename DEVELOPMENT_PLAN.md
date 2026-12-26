@@ -2,7 +2,7 @@
 
 ## Current status
 
-**26 December 2026 · Deployed, final submission checks pending.** Production revision [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) was reported live at 4:29 PM IST following signing secret rotation. See [SUBMISSION.md](SUBMISSION.md) for the current checklist.
+**26 December 2026 · Deployed, final submission checks pending.** Render production revision [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) deployed successfully at 4:29 PM IST after the participant replaced the JWT signing secret. Fresh authentication passed. Rejection of tokens signed with the old secret was not independently verified. See [SUBMISSION.md](SUBMISSION.md) for the current checklist.
 
 | Phase | Delivered | Evidence |
 |---|---|---|
@@ -11,7 +11,7 @@
 | 4 | LangGraph agent, streamed chat, guardrails and approvals | Regression tests and earlier hosted ordering walkthrough |
 | 5 | React frontend and order management | 8 frontend tests passed, deployed on Vercel |
 | 6 | Evaluation runner and sanitized evidence | 15/25 passed, 0 failed, 10 unverified |
-| 7 | Render, Neon, Vercel and internal ASGI routing | 145 backend tests passed, deployment reported successful, post-rotation verification outstanding |
+| 7 | Render, Neon, Vercel and internal ASGI routing | 145 backend tests passed, deployment succeeded, fresh authentication passed |
 
 The dated phase records below describe evidence available at that time. Older pending items are historical. The final section tracks current submission work.
 
@@ -264,9 +264,13 @@ compatibility remains unverified. No deployment work was undertaken in this revi
 - [x] Rotate the JWT signing secret and redeploy successfully, as reported by the owner.
 - [x] Review documentation, tracked files and locally available Git history for credential patterns.
 - [x] Prepare [submission notes](SUBMISSION.md) and link the [sanitized evaluation](evals/reports/final/phase6-2.md).
-- [ ] Verify newly issued credentials and protected endpoints after rotation. Confirm old sessions require fresh authentication.
-- [ ] Prepare dedicated demo access and share it privately through the approved channel.
-- [ ] Repeat the end-to-end flow in an incognito window and verify the public MCP tools on the current deployment.
+- [x] Confirm `GET /api/health` returned `healthy` and fresh authentication passed after rotation.
+- [x] Verify evaluator access through fresh `POST /api/eval/token` issuance. Each evaluation identity has its own cart. Web evaluators can also self-register.
+- [x] Verify public MCP `initialize` (HTTP 200), `notifications/initialized` (HTTP 202) and discovery of all eight mandatory tools.
+- [x] Create and test the dedicated Twiggy Demo account.
+- [x] Test production restaurant search, cart addition, budget enforcement, order preview, explicit confirmation, tracking and cancellation.
+- [ ] Confirm whether test-login documentation is required. If so, provide instructions and Twiggy Demo access through the private submission channel.
+- [ ] Repeat the end-to-end flow in an incognito window.
 - [ ] Check repository access, required portal fields, attachments and demo requirements against the official brief. Review and publish the documentation, then submit manually.
 
 Docker packaging was proposed earlier. The reported deployment uses native Python and Vercel. No Docker completion claim is made.

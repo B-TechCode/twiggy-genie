@@ -16,7 +16,7 @@ Twiggy Genie is a conversational food-ordering assistant for the India AI Open c
 | MCP | https://twiggy-genie-api-sby4.onrender.com/mcp |
 | Swagger | https://twiggy-genie-api-sby4.onrender.com/docs |
 
-The owner reports a successful deployment of [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) on 26 December 2026 at 4:29 PM IST after JWT signing secret rotation. **Post-rotation authentication and the final incognito walkthrough are pending.** Dedicated demo access is pending and will be shared privately.
+Render deployed [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) successfully on 26 December 2026 at 4:29 PM IST after the participant replaced the JWT signing secret. The health endpoint returned `healthy`. Fresh authentication and evaluation token generation passed. The participant created and tested the **Twiggy Demo** account. Invalidation of tokens signed with the previous secret was not independently verified.
 
 ## Mandatory requirement completion matrix
 
@@ -25,17 +25,17 @@ This matrix maps the supplied requirements to repository evidence. Final confirm
 | Requirement | Evidence | Status |
 |---|---|---|
 | Catalogue and persistence | [Idempotent seeder](scripts/seed_dataset.py), SQLAlchemy, Alembic, Neon PostgreSQL | Implemented. Authorized dataset required for local setup |
-| User accounts, profile and authenticated commerce | [REST reference](README.md#rest-api), owner and session checks | Implemented. Fresh authentication check pending |
-| Eight MCP tools using Streamable HTTP | [Tool signatures](README.md#mcp-tools), official SDK, JWT and stateful sessions | All eight discovered before rotation |
+| User accounts, profile and authenticated commerce | [REST reference](README.md#rest-api), owner and session checks | Fresh authentication and demo login passed |
+| Eight MCP tools using Streamable HTTP | [Tool signatures](README.md#mcp-tools), official SDK, JWT and stateful sessions | Initialize HTTP 200, initialized notification HTTP 202, all eight tools discovered |
 | Natural-language agent and web UI | [Request flow](ARCHITECTURE.md#deployment-and-request-flow), React, LangGraph and Gemini | Deployed. Earlier hosted workflow verified |
 | Diet, allergens, budget and approval gates | [Approval workflow](ARCHITECTURE.md#approval-state-machine), automated safety and replay tests | Implemented. Incomplete live constraint coverage |
-| Placement, tracking and cancellation | Earlier manual walkthrough, replay rejected and history checked | Verified before latest redeployment |
+| Placement, tracking and cancellation | Production preview, confirmation, tracking and cancellation | Passed. Replay rejection verified on the earlier deployment |
 | Evaluation and engineering evidence | [JSON](evals/reports/final/phase6-2.json), [Markdown](evals/reports/final/phase6-2.md), [AI log](AI_USAGE_LOG.md) | Recorded with limitations below |
-| Final evaluator access and submission | Fresh login, incognito checks, demo handoff and portal review | Pending |
+| Final evaluator access and submission | Self-registration, tested demo account and fresh evaluation tokens | Incognito check and portal handoff pending |
 
 ## Evaluator instructions
 
-**Web.** Open the frontend and allow time for a cold start. Register a test account or use private demo access once supplied. In Preferences, save Bengaluru, a fictional delivery address, a vegetarian diet, a peanut restriction and a budget of INR 500 for the walkthrough.
+**Web.** Open the frontend and allow time for a cold start. Self-register to use your own account, or sign in with Twiggy Demo if the participant has shared access privately. In Preferences, save Bengaluru, a fictional delivery address, a vegetarian diet, a peanut restriction and a budget of INR 500 for the walkthrough.
 
 **MCP.** Use [Swagger](https://twiggy-genie-api-sby4.onrender.com/docs) to issue a fresh evaluation identity with `POST /api/eval/token` and `{"city":"Bengaluru","diet":"veg","allergens":["peanut"],"budget":500}`. The evaluation account has a separate empty cart. In MCP Inspector choose Streamable HTTP, use the exact MCP URL above and set bearer authentication privately for every request. Initialize, list tools and retain the negotiated session. Start with `search_restaurants`, `get_menu` and `view_cart`. [Detailed instructions](README.md#mcp-evaluator-guide) include the checkout contract. Do not include credentials or session headers in screenshots.
 
@@ -46,7 +46,7 @@ This matrix maps the supplied requirements to repository evidence. Final confirm
 3. Request a preview. Inspect the total, delivery details and ETA. Explicitly approve one affordable simulated order. A separate second approval applies above ₹2,000 when the budget permits.
 4. Check Orders for a single placement. Track it and cancel while still placed or accepted. If the connection drops, inspect order history before taking further action.
 
-Before the latest redeployment the owner verified these core production flows, including public MCP search and cart actions. Reusing a consumed confirmation returned `CONFIRMATION_REPLAYED`. Order history showed no duplicate.
+The participant successfully tested production restaurant search, cart addition, budget enforcement, order preview, explicit confirmation, tracking and cancellation. On the earlier deployment, reusing a consumed confirmation returned `CONFIRMATION_REPLAYED` and order history showed no duplicate.
 
 ## Measured results
 
@@ -71,9 +71,10 @@ The [25-scenario evaluation](evals/reports/final/phase6-2.md) predates the lates
 ## Final submission checklist
 
 - [x] Link the application, API, MCP endpoint, architecture, AI assistance and sanitized results.
-- [x] Separate previous production verification from the latest deployment report.
-- [ ] Verify fresh sign-in, protected profile and cart access, public MCP discovery and internal chat after rotation.
-- [ ] Prepare dedicated demo access privately and repeat the workflow in a fresh incognito session.
+- [x] Verify backend health, fresh authentication, evaluation token generation and public MCP initialization, notification and discovery.
+- [x] Create and test Twiggy Demo and exercise the production ordering workflow.
+- [ ] Check whether the official form requires a test login. If required, document the sign-in steps and supply Twiggy Demo credentials only through the designated private channel.
+- [ ] Repeat the final walkthrough in a fresh incognito session.
 - [ ] Confirm evaluator access to the repository and required attachments. Check all fields against the official Round 2 brief.
 - [ ] Review the final diff, publish the approved documentation, submit manually and retain the receipt.
 
