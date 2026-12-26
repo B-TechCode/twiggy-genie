@@ -2,12 +2,18 @@
 
 ## Current status
 
-- Phase: 6.3 - Final evaluation documented and reviewed, awaiting staging approval
-- Existing: FastAPI skeleton with `/` and `/api/health`
-- Python: 3.12.1
-- Virtual environment: `backend/.venv`
-- Database: SQLite local fallback configured; PostgreSQL override supported
-- Official dataset: downloaded and extracted locally; retained untracked
+**26 December 2026 · Deployed, final submission checks pending.** Production revision [`0e1850b`](https://github.com/B-TechCode/twiggy-genie/commit/0e1850b) was reported live at 4:29 PM IST following signing secret rotation. See [SUBMISSION.md](SUBMISSION.md) for the current checklist.
+
+| Phase | Delivered | Evidence |
+|---|---|---|
+| 1–2.9 | FastAPI, models, migrations, seeding, authentication and shared commerce services | Automated backend checks and historical local verification |
+| 3 | Authenticated Streamable HTTP with eight MCP tools | Protocol tests and owner-reported public discovery |
+| 4 | LangGraph agent, streamed chat, guardrails and approvals | Regression tests and earlier hosted ordering walkthrough |
+| 5 | React frontend and order management | 8 frontend tests passed, deployed on Vercel |
+| 6 | Evaluation runner and sanitized evidence | 15/25 passed, 0 failed, 10 unverified |
+| 7 | Render, Neon, Vercel and internal ASGI routing | 145 backend tests passed, deployment reported successful, post-rotation verification outstanding |
+
+The dated phase records below describe evidence available at that time. Older pending items are historical. The final section tracks current submission work.
 
 ## Phase 1 - Foundation
 
@@ -252,9 +258,15 @@ compatibility remains unverified. No deployment work was undertaken in this revi
 
 ## Phase 7 - Deployment and submission
 
-- [ ] Docker configuration
-- [ ] Neon and Render setup
-- [ ] Vercel setup
-- [ ] Public endpoint verification
-- [ ] Documentation and security review
-- [ ] Submission preparation
+- [x] Configure Render Free, Neon PostgreSQL and Vercel Hobby.
+- [x] Correct public MCP host validation and support internal SDK requests via HTTPX ASGI.
+- [x] Verify the earlier deployment manually for discovery, authenticated search, cart, budget rejection, explicit checkout, placement, tracking, cancellation and replay rejection without a duplicate order.
+- [x] Rotate the JWT signing secret and redeploy successfully, as reported by the owner.
+- [x] Review documentation, tracked files and locally available Git history for credential patterns.
+- [x] Prepare [submission notes](SUBMISSION.md) and link the [sanitized evaluation](evals/reports/final/phase6-2.md).
+- [ ] Verify newly issued credentials and protected endpoints after rotation. Confirm old sessions require fresh authentication.
+- [ ] Prepare dedicated demo access and share it privately through the approved channel.
+- [ ] Repeat the end-to-end flow in an incognito window and verify the public MCP tools on the current deployment.
+- [ ] Check repository access, required portal fields, attachments and demo requirements against the official brief. Review and publish the documentation, then submit manually.
+
+Docker packaging was proposed earlier. The reported deployment uses native Python and Vercel. No Docker completion claim is made.

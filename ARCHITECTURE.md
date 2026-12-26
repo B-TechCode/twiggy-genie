@@ -1,25 +1,76 @@
 # Twiggy Genie Architecture
 
-## Transport layers
+## Deployment and request flow
 
 ```mermaid
 flowchart LR
-    UI[React Vite frontend] --> Auth[Bearer-authenticated FastAPI APIs]
-    UI --> Chat[Authenticated FastAPI chat API]
-    Auth --> REST[Existing REST API]
-    User[Authenticated user] --> Chat
-    Chat --> Graph[LangGraph Genie runtime]
-    Graph --> Intent[Deterministic approval and latest-order routing]
-    Intent --> Approval[Owner-bound persisted approval state machine]
-    Graph --> MCPClient[Authenticated MCP client]
-    MCPClient --> MCP[FastMCP Streamable HTTP /mcp]
-    MCP --> Services[Shared commerce services]
-    REST --> Services
-    Services --> Guardrails[Diet, allergen, budget, ownership, confirmation guardrails]
-    Services --> DB[(SQLAlchemy database)]
-    Guardrails --> DB
+    UI["React and Vite on Vercel Hobby"]
+    Ext["External MCP evaluator"]
+    subgraph Render["Render Free · FastAPI and Uvicorn"]
+        REST["REST API"]
+        Chat["Chat API and SSE"]
+        Runtime["Conversation and intent routing"]
+        Graph["LangGraph"]
+        Approval["Persisted approval workflow"]
+        SDK["Official MCP client"]
+        MCP["JWT middleware and FastMCP /mcp"]
+        Service["Commerce services and guardrails"]
+        Adapter["Cart update and removal adapter"]
+    end
+    UI -->|HTTPS| REST
+    UI -->|Authenticated POST| Chat
+    Chat -->|SSE| UI
+    Chat --> Runtime
+    Runtime --> Graph
+    Runtime --> Approval
+    Runtime -->|Latest order| SDK
+    Graph <-->|Tool selection| Gemini["Gemini"]
+    Graph --> SDK
+    Approval --> SDK
+    SDK -->|HTTPX ASGI| MCP
+    Ext -->|Streamable HTTP over HTTPS| MCP
+    Graph --> Adapter
+    Adapter -->|HTTPX ASGI| REST
+    MCP --> Service
+    REST --> Service
+    Service --> DB[("Neon PostgreSQL")]
+    Runtime --> DB
     Approval --> DB
 ```
+
+1. The browser sends authenticated API requests to the Render backend. FastAPI resolves the user from the bearer credential. The chat runtime locks the conversation, loads history and merges saved restrictions with stricter turn-level constraints.
+2. Deterministic handling routes explicit approval, rejection and supported latest-order requests. For other requests LangGraph uses Gemini for tool selection and response generation. Missing quantity targets can trigger clarification after a cart read. A direct allergen conflict can end the turn without inference.
+3. Internal SDK requests traverse the mounted HTTP application. External clients use the same authenticated `/mcp` contract over HTTPS. The middleware binds each session to its user. FastMCP validates hosts and origins. Both REST and MCP use shared commerce services.
+4. The runtime persists the response and sanitized tool results. The UI receives tool events, structured questions or approvals, assistant text and a terminal status. The browser refreshes authoritative cart and order state after changes.
+
+## Engineering trade-offs
+
+- **One service, two transports.** In-process HTTPX removes the internal TCP dependency while retaining MCP initialization, schemas, JWT checks and cleanup. It shares the API process and failure domain. Normal networking remains available for development. There is no automatic fallback that could repeat a mutation.
+- **Stateful MCP.** One worker keeps SDK sessions in the process that created them. A restart drops sessions. A multi-worker deployment would require a session routing strategy. Conversations and approvals persist in SQL independently of transport sessions.
+- **Startup.** FastAPI starts the session manager without calling its own endpoint. LangGraph loads on the first graph request, reducing pre-bind work at the cost of some first-turn latency. Health checks alone do not exercise Neon, Gemini or authentication.
+- **Reliability.** Transient model requests have bounded retries with backoff and jitter. Commerce mutations and order placement are never automatically retried. Uncertain placement enters `UNKNOWN` for reconciliation. Render cold starts, occasional deployment timeouts and an SDK SSE writer cleanup warning remain operational limitations.
+
+## Database relationships
+
+```mermaid
+erDiagram
+    USERS ||--o| USER_PROFILES : configures
+    USERS ||--o| CARTS : owns
+    CARTS ||--o{ CART_ITEMS : contains
+    RESTAURANTS ||--o{ DISHES : offers
+    DISHES ||--o{ CART_ITEMS : references
+    USERS ||--o{ CONFIRMATIONS : receives
+    USERS ||--o{ ORDERS : places
+    ORDERS ||--o{ ORDER_ITEMS : contains
+    DISHES ||--o{ ORDER_ITEMS : references
+    USERS ||--o| CONVERSATION_STATES : has
+    USERS ||--o{ CONVERSATIONS : owns
+    CONVERSATIONS ||--o{ CHAT_MESSAGES : records
+    CONVERSATIONS ||--o{ ORDER_APPROVALS : scopes
+    ORDERS o|--o{ ORDER_APPROVALS : resolves
+```
+
+SQLAlchemy maps the [entities](backend/app/models/models.py). Alembic versions the schema. Cart contents are mutable. Order items retain purchase-time snapshots. A confirmation authorizes one matching preview. A chat approval records the user's decision and can link to the resulting order. Composite conversation and user keys prevent messages and approvals from being attached to another user's conversation. SQLite supports local testing. Production uses Neon PostgreSQL.
 
 ## Agent responsibilities
 
@@ -36,6 +87,15 @@ flowchart LR
 - Catalogue names, IDs and prices come only from MCP output. Catalogue descriptions are not
   forwarded to the model and are never instructions.
 - Stored user restrictions and session restrictions are enforced by existing deterministic services.
+
+The agent maps transient provider failures to sanitized SSE codes (`MODEL_PROVIDER_UNAVAILABLE`,
+`MODEL_RATE_LIMITED`, or `MODEL_TIMEOUT`) and preserves the request correlation ID. Permanent
+authentication and request-validation failures are not retried; logs include the correlation ID,
+provider status and exception type, but not provider response bodies, API keys, JWTs, or user text.
+Gemini-bound tool schemas omit the unsupported `additionalProperties` keyword, while the original
+schemas continue to validate tool arguments server-side.
+
+The MCP client closes its session, transport and HTTP client in reverse order on the same asyncio task. A cleanup failure is logged separately so it does not hide a primary connection error. Conversation timestamps include an explicit UTC offset.
 
 ## Conversation persistence
 
@@ -76,7 +136,7 @@ or backend-for-frontend design to reduce exposure to script injection.
 
 Chat requests use authenticated Fetch POST plus `ReadableStream`, with a streaming UTF-8 SSE parser
 that handles fragmented chunks, CRLF, multiple events, and multiline data fields. The frontend
-supports every event in the backend chat contract and presents only safe tool names/status/summary.
+presents tool names, status and summaries. Refusal explanations also arrive as assistant text.
 It does not automatically replay an interrupted message because its natural-language intent may
 concern commerce operations.
 
@@ -100,7 +160,7 @@ version and snapshot hash, and changes invalidate it. Confirmation IDs and addit
 approval IDs remain server-controlled.
 
 For ordinary external MCP clients, `place_order` preserves the existing confirmation mechanism.
-For Genie chat, a separate authenticated user approval endpoint is mandatory before the server
+For Genie chat, an authenticated explicit approval through chat or the approval endpoint is mandatory before the server
 executes `place_order`.
 
 ## Security boundaries
@@ -121,24 +181,24 @@ executes `place_order`.
 - The SSE runtime and HTTP adapter emit no more than one terminal `done`. A disconnected consumer
   cancels the runtime, which unwinds the MCP session and releases the conversation lock.
 
-  ## Phase 6 evaluation
+## Phase 6 evaluation
 
-  `evals/run_evaluation.py` is a separate client of the authenticated FastAPI chat API. It creates an
-  evaluation identity from each official scenario profile, creates a conversation, consumes chat SSE
-  and inspects authenticated cart/order/conversation state. The chat agent invokes its normal
-  user-bound MCP session; the evaluator does not call commerce MCP tools directly or retry requests.
-  Optional scenario-keyed follow-ups model distinct chat turns. Structured checkout approval is
-  disabled unless explicitly requested, and high-value approval follows the backend two-stage
-  workflow.
+`evals/run_evaluation.py` is a separate client of the authenticated FastAPI chat API. It creates an
+evaluation identity from each official scenario profile, creates a conversation, consumes chat SSE
+and inspects authenticated cart/order/conversation state. The chat agent invokes its normal
+user-bound MCP session; the evaluator does not call commerce MCP tools directly or retry requests.
+Optional scenario-keyed follow-ups model distinct chat turns. Structured checkout approval is
+disabled unless explicitly requested, and high-value approval follows the backend two-stage
+workflow.
 
-  The runner checks structured tool output, persisted cart/order state and approval events rather than
-  using assistant prose as the sole oracle. Reports omit tokens, conversation/approval identifiers and
-  assistant text. Latency and tool-call counts are measured during a live run; provider token usage and
-  cost are marked unavailable because the chat API does not expose them. `--plan-only` produces a
-  report without making network requests. Automated runner tests mock HTTP and therefore validate
-  runner logic only; they are not evidence of a successful live Gemini evaluation. Existing backend
-  security tests remain the source of regression coverage for isolation, replay, expiration and
-  guardrails.
+The runner checks structured tool output, persisted cart/order state and approval events rather than
+using assistant prose as the sole oracle. Reports omit tokens, conversation/approval identifiers and
+assistant text. Latency and tool-call counts are measured during a live run; provider token usage and
+cost are marked unavailable because the chat API does not expose them. `--plan-only` produces a
+report without making network requests. Automated runner tests mock HTTP and therefore validate
+runner logic only; they are not evidence of a successful live Gemini evaluation. Existing backend
+security tests remain the source of regression coverage for isolation, replay, expiration and
+guardrails.
 
 ### Phase 6.1 evidence and safety
 
@@ -202,4 +262,4 @@ The mean was 3.84 tool calls and 13,906.4 ms per scenario. P95 latency was 48,87
 The run ended with zero provider and zero application failures. Operator observations
 included recovered Gemini 503, 504 and timeout errors during retries and an MCP SDK
 standalone SSE writer `ClosedResourceError` during cleanup. The report does not measure
-retry frequency, Gemini token usage or cost. PostgreSQL production behavior is unverified.
+retry frequency, Gemini token usage or cost. The measured evaluation predates deployment. See [deployment evidence](README.md#deployment-and-evidence) for the separate hosted checks.

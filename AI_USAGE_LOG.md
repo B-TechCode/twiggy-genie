@@ -1,5 +1,12 @@
 # AI Usage Log
 
+## Attribution and evidence
+
+- **ChatGPT** assisted the participant with architecture planning, drafting phased development prompts, debugging guidance, security verification guidance, deployment troubleshooting and submission preparation.
+- **GitHub Copilot** assisted with implementation in VS Code from the initial backend through the commerce services, MCP server, agent, frontend, tests and evaluation tooling, including the start of Phase 6.1.
+- **OpenAI Codex** continued implementation from the Phase 6.1 handoff, diagnosed and corrected agent, evaluation and MCP transport issues, ran local regression checks, reviewed repository security and prepared documentation.
+- **The participant** performed manual testing, including MCP Inspector and the reported hosted ordering, budget, approval, tracking, cancellation and replay checks. The participant also managed deployment and secret rotation. Those hosted checks predate the latest redeployment. Post-rotation authentication and final incognito verification remain pending.
+
 ## 2026-12-22
 
 - **AI tool:** Copilot using the VS Code SDK
@@ -219,3 +226,9 @@ access blocked and an offline model stub. No fallback or mutation retry was intr
 Focused tests passed 32/32. Full backend tests passed 145/145 on isolated SQLite with
 three existing SQLAlchemy warnings. Dependency, migration and whitespace checks passed.
 No hosted API call, deployment, commit, push, SDK modification or schema change occurred.
+
+## Final submission documentation review, 26 December 2026
+
+OpenAI Codex reviewed routes, MCP signatures, models, checked-in evaluation evidence and prior development notes. It revised the README, architecture, development plan and this attribution record and prepared SUBMISSION.md. It checked local Git history and tracked content for credential patterns without publishing matches. No application logic, hosted configuration or evaluation scoring was changed. No new automated suite, live evaluation or deployment was performed in this review.
+
+The owner reports successful hosted MCP initialization, discovery of eight tools, authenticated search and cart operations, natural-language ordering, budget enforcement, explicit approval, placement, tracking, cancellation and confirmation replay rejection. History showed no duplicate order. These observations predate the 26 December 2026 4:29 PM IST redeployment at `0e1850b` after JWT signing secret rotation. Fresh authentication, private demo access and final incognito checks remain pending.
