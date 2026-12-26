@@ -20,8 +20,11 @@ from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from app.mcp import mcp_server
 import app.mcp.auth as mcp_auth
 import app.mcp.tools as mcp_tools
+from app.agent.errors import MCPClientError
+from app.agent.mcp_client import AuthenticatedMCPClient, MANDATORY_TOOLS
 from app.auth.security import create_access_token
 from app.database import Base, get_db
 from app.main import app
@@ -107,6 +110,12 @@ def isolated_mcp_server(tmp_path_factory):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
+    # Trust only this fixture's ephemeral socket in addition to the deployed policy.
+    manager = mcp_server.session_manager
+    policy = manager.security_settings
+    manager.security_settings = policy.model_copy(update={
+        "allowed_hosts": [*policy.allowed_hosts, f"127.0.0.1:{port}"],
+    })
     config = uvicorn.Config(
         app,
         host="127.0.0.1",
@@ -135,6 +144,7 @@ def isolated_mcp_server(tmp_path_factory):
 
     server.should_exit = True
     thread.join(timeout=5)
+    manager.security_settings = policy
     app.dependency_overrides.clear()
     mcp_auth.SessionLocal = original_auth_session_local
     mcp_tools.SessionLocal = original_tools_session_local
@@ -511,3 +521,71 @@ def test_official_catalogue_injection_text_is_not_exposed_by_mcp_outputs(
                         assert text not in output
 
     asyncio.run(verify())
+
+
+RENDER_HOST = "twiggy-genie-api-sby4.onrender.com"
+
+
+@pytest.mark.parametrize(("host", "origin", "expected"), [
+    (RENDER_HOST, None, 200),
+    (RENDER_HOST, "https://twiggy-genie-lime-eight.vercel.app", 200),
+    ("localhost:8000", "http://localhost:8000", 200),
+    ("127.0.0.1:10000", None, 200),
+    ("localhost:10000", None, 200),
+    ("127.0.0.1:8000", None, 200),
+    ("localhost:8888", None, 421),
+    (RENDER_HOST + ".invalid", None, 421),
+    (RENDER_HOST, "https://untrusted.invalid", 403),
+])
+def test_mcp_transport_policy(isolated_mcp_server, host, origin, expected):
+    base_url, _ = isolated_mcp_server
+    token = asyncio.run(_eval_token(base_url)).json()["token"]
+    headers = {"Host": host, "Authorization": f"Bearer {token}",
+               "Accept": "application/json, text/event-stream"}
+    if origin:
+        headers["Origin"] = origin
+    with httpx.Client(base_url=base_url, trust_env=False, headers=headers) as client:
+        response = client.post("/mcp", json={
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25", "capabilities": {},
+                       "clientInfo": {"name": "transport-test", "version": "1"}},
+        })
+        assert response.status_code == expected
+        if expected == 200:
+            assert response.json()["result"]["protocolVersion"]
+            session = {"Mcp-Session-Id": response.headers["mcp-session-id"]}
+            other = asyncio.run(_eval_token(base_url)).json()["token"]
+            denied = client.delete("/mcp", headers={**session, "Authorization": f"Bearer {other}"})
+            assert denied.status_code == 403
+            assert client.delete("/mcp", headers=session).is_success
+
+
+def test_mcp_loopback_with_environment_proxy(isolated_mcp_server, monkeypatch):
+    base_url, _ = isolated_mcp_server
+    token = asyncio.run(_eval_token(base_url)).json()["token"]
+    for key in ("NO_PROXY", "no_proxy", "http_proxy", "all_proxy"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+
+    async def discover():
+        async with AuthenticatedMCPClient(f"{base_url}/mcp", token, 3) as client:
+            assert set(client._tools) == MANDATORY_TOOLS
+            assert len(client._tools) == 8
+
+    asyncio.run(discover())
+
+
+def test_mcp_sdk_rejected_initialize_is_reported(isolated_mcp_server, caplog):
+    base_url, _ = isolated_mcp_server
+
+    async def rejected():
+        client = AuthenticatedMCPClient(f"{base_url}/mcp", "invalid-test-bearer", 3)
+        with pytest.raises(MCPClientError) as failure:
+            async with client:
+                pytest.fail("Unexpected authenticated session")
+        assert failure.value.code == "MCP_UNAVAILABLE"
+
+    asyncio.run(rejected())
+    assert "stage=initialize" in caplog.text
+    assert "status=401" in caplog.text
+    assert "invalid-test-bearer" not in caplog.text

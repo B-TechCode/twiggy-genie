@@ -7,6 +7,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import httpx
 
 from app.agent.errors import GenieError
+from app.config import LOOPBACK_HOSTS
 
 
 def _commerce_error(response: httpx.Response) -> GenieError:
@@ -92,6 +93,7 @@ class AuthenticatedCartAdapter:
         timeout_seconds: float,
     ) -> None:
         parsed = urlsplit(mcp_server_url)
+        self._trust_env = parsed.hostname not in LOOPBACK_HOSTS
         self._api_root = urlunsplit(
             (parsed.scheme, parsed.netloc, "", "", "")
         ).rstrip("/") + "/api"
@@ -132,6 +134,7 @@ class AuthenticatedCartAdapter:
     ) -> dict[str, Any]:
         try:
             async with httpx.AsyncClient(
+                trust_env=self._trust_env,
                 headers=self._headers,
                 timeout=self._timeout_seconds,
                 follow_redirects=False,

@@ -992,3 +992,61 @@ def test_chat_conversation_timestamps_are_explicit_utc(chat_app):
     )
     assert detail.status_code == 200
     assert detail.json()["messages"] == []
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_mcp_primary_failure_survives_nested_cleanup(monkeypatch, caplog, cancel):
+    closed = []
+    primary = httpx.ConnectError("private-connection-text")
+
+    @asynccontextmanager
+    async def transport(url, *, http_client, terminate_on_close):
+        owner = asyncio.current_task()
+        try:
+            yield object(), object(), lambda: None
+        finally:
+            closed.append(asyncio.current_task() is owner)
+            request = httpx.Request("POST", "https://private.invalid/mcp")
+            status = httpx.HTTPStatusError(
+                "private-status-text", request=request,
+                response=httpx.Response(421, request=request),
+            )
+            raise ExceptionGroup("private-group-text", [ExceptionGroup("nested", [status])])
+
+    class Session:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def initialize(self):
+            if cancel:
+                owner.cancel()
+                await asyncio.sleep(0)
+            raise primary
+
+    monkeypatch.setattr(mcp_module, "streamable_http_client", transport)
+    monkeypatch.setattr(mcp_module, "ClientSession", Session)
+
+    async def run():
+        nonlocal owner
+        owner = asyncio.current_task()
+        async with AuthenticatedMCPClient("http://localhost:10000/mcp", "private-bearer", 1):
+            pytest.fail("Unexpected initialized session")
+
+    owner = None
+    if cancel:
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(run())
+    else:
+        with pytest.raises(GenieError) as failure:
+            asyncio.run(run())
+        assert failure.value.__cause__ is primary
+        assert "stage=initialize" in caplog.text and "ConnectError" in caplog.text
+    assert closed == [True]
+    assert "HTTPStatusError(status=421)" in caplog.text
+    assert "private-" not in caplog.text and "private.invalid" not in caplog.text

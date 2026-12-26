@@ -6,6 +6,9 @@ from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
 class Settings(BaseSettings):
     database_url: str = "sqlite:///./twiggy.db"
     jwt_secret_key: str = "change-this-in-production-32chars!!!"
@@ -57,11 +60,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 "MCP_SERVER_URL must be an HTTP(S) URL to the exact /mcp endpoint."
             )
-        if parsed.scheme == "http" and parsed.hostname not in {
-            "localhost",
-            "127.0.0.1",
-            "::1",
-        }:
+        if parsed.scheme == "http" and parsed.hostname not in LOOPBACK_HOSTS:
             raise ValueError("MCP_SERVER_URL must use HTTPS except for localhost.")
         return value
 

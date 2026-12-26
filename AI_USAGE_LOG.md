@@ -188,3 +188,17 @@ files for sensitive data and expanded Git exclusions. Prior test evidence was 12
 and 8 frontend tests passed. No tests or live evaluation were rerun in this documentation
 pass. Scoring, application code, SDK files, databases, datasets and source reports were
 unchanged. No commit, push or deployment was performed.
+
+## Phase 7.1 local MCP transport verification, 26 December 2026
+
+OpenAI Codex inspected installed MCP 1.30.0 on Python 3.12.1. A local authenticated
+initialize with the Render Host returned 421 under the SDK default loopback policy.
+A separate forced unreachable HTTP proxy reproduced a nested connection error on
+loopback. This does not establish Render's internal failure cause.
+
+Added exact transport allowlists, loopback proxy bypass, bounded diagnostic traversal,
+primary error preservation and MCP regressions. The focused run passed 25 tests and
+the full backend run passed 138 with three SQLAlchemy deprecation warnings. Pip check,
+Alembic drift on temporary SQLite and Git whitespace checks passed. No SDK, schema,
+frontend or tool contract changes. No live provider requests, deployment or production
+verification were performed.

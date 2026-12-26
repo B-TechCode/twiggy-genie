@@ -98,6 +98,32 @@ Every `/mcp` request requires `Authorization: Bearer <JWT>`. Tokens from
 are rejected. MCP sessions are associated with the bearer-authenticated user and cross-user session
 use is rejected.
 
+### MCP transport on Render
+
+Keep the public endpoint at `https://twiggy-genie-api-sby4.onrender.com/mcp`. Set
+`MCP_SERVER_URL=http://127.0.0.1:10000/mcp` on Render when the backend listens on
+port 10000. Use `http://127.0.0.1:8000/mcp` locally. Keep
+`FRONTEND_URL=https://twiggy-genie-lime-eight.vercel.app` on Render for browser CORS.
+No additional environment variable is required.
+
+FastMCP checks Host and Origin separately from CORS. DNS rebinding protection accepts
+the exact Render host (also with explicit port 443) and loopback hosts on ports 8000
+and 10000. Allowed browser origins are the HTTPS API and frontend, plus loopback HTTP
+on those ports, Vite 5173 and Inspector 6274. Native clients may omit Origin. Update
+the explicit policy in `backend/app/mcp/server.py` when changing deployment hostnames.
+Do not replace it with a wildcard or disable validation.
+
+The agent and its cart adapter bypass environment proxies for loopback only. MCP diagnostics
+record stages, methods, HTTP status and exception types. Exit runs on the entering task.
+There is no automatic retry of cart changes or checkout. A public 421 indicates a rejected
+Host. Investigate internal connection failures separately using the stage and nested errors.
+
+After deploying, use an authenticated Streamable HTTP client to initialize and list all eight
+tools on the public URL. A fresh evaluation conversation with the message `something nice`
+exercises internal MCP initialization and deterministic clarification before inference.
+Expect `clarification_required` and one completed `done`. This check requires the agent to be
+configured and creates evaluation records. It does not test Gemini inference.
+
 ### MCP tools
 
 | Tool | Input fields | Shared service |

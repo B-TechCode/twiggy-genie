@@ -7,6 +7,7 @@ import time
 from contextlib import AsyncExitStack
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from jsonschema import ValidationError, validate
@@ -16,6 +17,7 @@ from mcp.shared.exceptions import McpError
 from mcp.types import CallToolResult, TextContent, Tool
 
 from app.agent.errors import MCPClientError
+from app.config import LOOPBACK_HOSTS
 from app.models import OrderApproval
 
 
@@ -65,6 +67,29 @@ def tool_schema(tool: Tool) -> dict[str, Any]:
     }
 
 
+def _failure_summary(error: BaseException) -> str:
+    """Bounded diagnostic traversal without exception text, request data or URLs."""
+    pending = [error]
+    seen: set[int] = set()
+    labels = []
+    while pending and len(seen) < 16:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        label = type(current).__name__
+        if isinstance(current, httpx.HTTPStatusError):
+            label += f"(status={current.response.status_code})"
+        labels.append(label)
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        elif current.__context__ is not None and not current.__suppress_context__:
+            pending.append(current.__context__)
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(reversed(current.exceptions[:16]))
+    return ",".join(labels)
+
+
 class AuthenticatedMCPClient:
     """Owns one user-bound MCP session for exactly one agent request."""
 
@@ -79,6 +104,7 @@ class AuthenticatedMCPClient:
         self._timeout_seconds = timeout_seconds
         self._bearer_token = bearer_token
         self._correlation_id = correlation_id
+        self._stage = "http_client"
         self._stack: AsyncExitStack | None = None
         self._session: ClientSession | None = None
         self._tools: dict[str, Tool] = {}
@@ -86,6 +112,8 @@ class AuthenticatedMCPClient:
         self._delete_response_received = False
 
     async def _log_request(self, request: httpx.Request) -> None:
+        logger.info("MCP request; stage=%s method=%s correlation_id=%s",
+                    self._stage, request.method, self._correlation_id)
         if request.method == "DELETE":
             self._delete_started_at = time.monotonic()
             logger.info(
@@ -94,6 +122,8 @@ class AuthenticatedMCPClient:
             )
 
     async def _log_response(self, response: httpx.Response) -> None:
+        logger.info("MCP response; stage=%s method=%s status=%d correlation_id=%s",
+                    self._stage, response.request.method, response.status_code, self._correlation_id)
         if response.request.method == "DELETE":
             self._delete_response_received = True
             elapsed = (
@@ -119,6 +149,7 @@ class AuthenticatedMCPClient:
         await self._stack.__aenter__()
         try:
             client = httpx.AsyncClient(
+                trust_env=urlsplit(self._server_url).hostname not in LOOPBACK_HOSTS,
                 headers={"Authorization": f"Bearer {self._bearer_token}"},
                 timeout=self._timeout_seconds,
                 follow_redirects=False,
@@ -128,6 +159,7 @@ class AuthenticatedMCPClient:
                 },
             )
             await self._stack.enter_async_context(client)
+            self._stage = "transport"
             read_stream, write_stream, _ = await self._stack.enter_async_context(
                 streamable_http_client(
                     self._server_url,
@@ -135,6 +167,7 @@ class AuthenticatedMCPClient:
                     terminate_on_close=True,
                 )
             )
+            self._stage = "session"
             self._session = await self._stack.enter_async_context(
                 ClientSession(
                     read_stream,
@@ -144,10 +177,12 @@ class AuthenticatedMCPClient:
                     ),
                 )
             )
+            self._stage = "initialize"
             await asyncio.wait_for(
                 self._session.initialize(),
                 timeout=self._timeout_seconds,
             )
+            self._stage = "list_tools"
             cursor: str | None = None
             while True:
                 page = await asyncio.wait_for(
@@ -158,6 +193,7 @@ class AuthenticatedMCPClient:
                 cursor = page.nextCursor
                 if cursor is None:
                     break
+            self._stage = "contract"
             if not MANDATORY_TOOLS.issubset(self._tools):
                 raise MCPClientError(
                     "MCP_CONTRACT_MISMATCH",
@@ -171,23 +207,41 @@ class AuthenticatedMCPClient:
                 len(self._tools),
                 time.monotonic() - started_at,
             )
+            self._stage = "ready"
             return self
-        except asyncio.CancelledError:
-            await self._close_stack()
+        except (Exception, asyncio.CancelledError) as exc:
+            if not isinstance(exc, asyncio.CancelledError):
+                logger.error("MCP initialization failed; stage=%s correlation_id=%s errors=%s",
+                             self._stage, self._correlation_id, _failure_summary(exc))
+            await self._close_preserving(exc)
+            if isinstance(exc, (httpx.HTTPError, McpError, TimeoutError, ExceptionGroup)):
+                raise MCPClientError(
+                    "MCP_UNAVAILABLE",
+                    "The commerce tool server could not be reached or initialized.",
+                    503,
+                ) from exc
             raise
-        except MCPClientError:
+
+    async def _close_preserving(self, primary: BaseException | None) -> None:
+        # AnyIO contexts must exit in their entering task. A failed SDK child
+        # may cancel its parent and only surface the transport error on exit.
+        stage, self._stage = self._stage, "cleanup"
+        try:
             await self._close_stack()
-            raise
-        except (httpx.HTTPError, McpError, TimeoutError) as exc:
-            await self._close_stack()
-            raise MCPClientError(
-                "MCP_UNAVAILABLE",
-                "The commerce tool server could not be reached or initialized.",
-                503,
-            ) from exc
-        except Exception:
-            await self._close_stack()
-            raise
+        except Exception as cleanup:
+            if primary is None:
+                raise
+            task = asyncio.current_task()
+            if isinstance(primary, asyncio.CancelledError) and task and not task.cancelling():
+                if isinstance(cleanup, ExceptionGroup):
+                    logger.error("MCP transport failed; stage=%s correlation_id=%s errors=%s",
+                                 stage, self._correlation_id, _failure_summary(cleanup))
+                    raise MCPClientError(
+                        "MCP_UNAVAILABLE", "The commerce tool connection failed.", 503,
+                    ) from cleanup
+            # _close_stack logged the secondary failure. Keep the original.
+        finally:
+            self._session = None
 
     async def __aexit__(self, exc_type, exc, traceback) -> None:
         started_at = time.monotonic()
@@ -196,9 +250,8 @@ class AuthenticatedMCPClient:
             self._correlation_id,
         )
         try:
-            await self._close_stack()
+            await self._close_preserving(exc)
         finally:
-            self._session = None
             elapsed = time.monotonic() - started_at
             if self._delete_started_at is not None and not self._delete_response_received:
                 logger.warning(
@@ -243,9 +296,9 @@ class AuthenticatedMCPClient:
             ) from exc
         except Exception as exc:
             logger.error(
-                "MCP cleanup failed; correlation_id=%s exception_type=%s",
+                "MCP cleanup failed; stage=cleanup correlation_id=%s errors=%s",
                 self._correlation_id,
-                type(exc).__name__,
+                _failure_summary(exc),
             )
             raise
 
