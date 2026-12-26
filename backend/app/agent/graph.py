@@ -9,7 +9,6 @@ from typing import Any, Awaitable, Callable, TypedDict
 from uuid import uuid4
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from langgraph.graph import END, START, StateGraph
 from jsonschema import ValidationError, validate
 
 from app.agent.cart_adapter import AuthenticatedCartAdapter
@@ -819,6 +818,9 @@ def build_genie_graph(
             }
         )
         return cart, 1
+
+    # LangGraph is only needed for chat. Keep its imports off the server bind path.
+    from langgraph.graph import END, START, StateGraph
 
     graph = StateGraph(GenieState)
     graph.add_node("call_model", call_model)

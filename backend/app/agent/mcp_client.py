@@ -17,6 +17,7 @@ from mcp.shared.exceptions import McpError
 from mcp.types import CallToolResult, TextContent, Tool
 
 from app.agent.errors import MCPClientError
+from app.agent.internal_http import target_summary, transport_options
 from app.config import LOOPBACK_HOSTS
 from app.models import OrderApproval
 
@@ -78,6 +79,8 @@ def _failure_summary(error: BaseException) -> str:
             continue
         seen.add(id(current))
         label = type(current).__name__
+        if isinstance(current, OSError) and isinstance(current.errno, int):
+            label += f"(errno={current.errno})"
         if isinstance(current, httpx.HTTPStatusError):
             label += f"(status={current.response.status_code})"
         labels.append(label)
@@ -99,7 +102,10 @@ class AuthenticatedMCPClient:
         bearer_token: str,
         timeout_seconds: float,
         correlation_id: str | None = None,
+        *,
+        in_process: bool = False,
     ) -> None:
+        self._in_process = in_process
         self._server_url = server_url
         self._timeout_seconds = timeout_seconds
         self._bearer_token = bearer_token
@@ -148,7 +154,10 @@ class AuthenticatedMCPClient:
         self._stack = AsyncExitStack()
         await self._stack.__aenter__()
         try:
+            logger.info("MCP connecting; %s correlation_id=%s",
+                        target_summary(self._server_url, self._in_process), self._correlation_id)
             client = httpx.AsyncClient(
+                **transport_options(self._server_url, self._in_process),
                 trust_env=urlsplit(self._server_url).hostname not in LOOPBACK_HOSTS,
                 headers={"Authorization": f"Bearer {self._bearer_token}"},
                 timeout=self._timeout_seconds,

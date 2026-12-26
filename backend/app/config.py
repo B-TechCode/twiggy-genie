@@ -19,6 +19,7 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY"),
     )
     gemini_model: str = "gemini-3.1-flash-lite"
+    mcp_in_process: bool = False
     mcp_server_url: str = "http://127.0.0.1:8000/mcp"
     agent_max_tool_calls: int = Field(default=8, ge=1, le=50)
     agent_max_iterations: int = Field(default=5, ge=1, le=12)
@@ -51,6 +52,7 @@ class Settings(BaseSettings):
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.hostname
+            or parsed.port == 0
             or parsed.path != "/mcp"
             or parsed.username is not None
             or parsed.password is not None
@@ -65,6 +67,8 @@ class Settings(BaseSettings):
         return value
 
     def model_post_init(self, __context: object) -> None:
+        if self.mcp_in_process and urlsplit(self.mcp_server_url).hostname not in LOOPBACK_HOSTS:
+            raise ValueError("MCP_IN_PROCESS requires a loopback MCP_SERVER_URL.")
         if self.database_url == "sqlite:///./twiggy.db":
             project_db = Path(__file__).resolve().parents[2] / "backend" / "twiggy.db"
             self.database_url = f"sqlite:///{project_db.as_posix()}"

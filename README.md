@@ -100,11 +100,30 @@ use is rejected.
 
 ### MCP transport on Render
 
-Keep the public endpoint at `https://twiggy-genie-api-sby4.onrender.com/mcp`. Set
-`MCP_SERVER_URL=http://127.0.0.1:10000/mcp` on Render when the backend listens on
-port 10000. Use `http://127.0.0.1:8000/mcp` locally. Keep
-`FRONTEND_URL=https://twiggy-genie-lime-eight.vercel.app` on Render for browser CORS.
-No additional environment variable is required.
+Keep `https://twiggy-genie-api-sby4.onrender.com/mcp` public for external clients.
+For the co-located Render service, use `backend` as the root directory and start with
+`python -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log`.
+Use one worker because the SDK's stateful sessions are process-local. Set these variables
+together on the revision that supports in-process routing. Keep existing database, signing
+and provider secrets in Render.
+
+```dotenv
+APP_ENV=production
+PORT=10000
+MCP_SERVER_URL=http://127.0.0.1:10000/mcp
+MCP_IN_PROCESS=true
+FRONTEND_URL=https://twiggy-genie-lime-eight.vercel.app
+```
+
+With `MCP_IN_PROCESS=true`, the Python MCP SDK sends Streamable HTTP through HTTPX's
+ASGI transport to the same app. The URL supplies the request Host and path. No connection
+to a listening socket is needed. The existing cart adapter uses the same transport for
+its authenticated REST requests. There is no retry or fallback between transports.
+
+The default `MCP_IN_PROCESS=false` uses normal HTTP networking. For local development
+use `http://127.0.0.1:8000/mcp`. An explicit HTTPS server URL requires network mode.
+The URL defaults to port 8000 even when `PORT` is set. Uvicorn and the MCP URL use
+separate settings. Never point the in-process mode at a remote host.
 
 FastMCP checks Host and Origin separately from CORS. DNS rebinding protection accepts
 the exact Render host (also with explicit port 443) and loopback hosts on ports 8000
@@ -118,11 +137,36 @@ record stages, methods, HTTP status and exception types. Exit runs on the enteri
 There is no automatic retry of cart changes or checkout. A public 421 indicates a rejected
 Host. Investigate internal connection failures separately using the stage and nested errors.
 
-After deploying, use an authenticated Streamable HTTP client to initialize and list all eight
-tools on the public URL. A fresh evaluation conversation with the message `something nice`
-exercises internal MCP initialization and deterministic clarification before inference.
-Expect `clarification_required` and one completed `done`. This check requires the agent to be
-configured and creates evaluation records. It does not test Gemini inference.
+Look for import timing, `transport=asgi`, port 10000, the session manager readiness
+message and Uvicorn's listening message in sequence. The lifespan message precedes
+socket binding. The health route alone does not test database or MCP connectivity.
+
+#### Manual check after deployment
+
+This PowerShell check creates an evaluation account with an empty cart and a conversation.
+The configured agent must be enabled. On this revision, the quantity request reads the
+cart via MCP and asks for clarification before inference. Expect a completed
+`view_cart`, a clarification and one successful terminal event. Avoid verbose HTTP
+logging and never share authorization headers or raw chat traces.
+
+```powershell
+$base = 'https://twiggy-genie-api-sby4.onrender.com'
+(Invoke-RestMethod "$base/api/health").status
+try {
+    $issued = Invoke-RestMethod "$base/api/eval/token" -Method Post -ContentType 'application/json' -Body '{"diet":"veg","city":"Pune"}'
+    $headers = @{ Authorization = "Bearer $($issued.token)" }
+    $chat = Invoke-RestMethod "$base/api/chat/conversations" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"title":"Connectivity check"}'
+    $reply = Invoke-WebRequest "$base/api/chat/conversations/$($chat.id)/messages" -UseBasicParsing -Method Post -Headers $headers -ContentType 'application/json' -Body '{"content":"make it two"}' -TimeoutSec 120
+    $body = if ($reply.Content -is [byte[]]) { [Text.Encoding]::UTF8.GetString($reply.Content) } else { $reply.Content }
+    $body -split "\r?\n" | Where-Object { $_ -like 'event: *' }
+    if ([regex]::Matches($body, 'event: done').Count -ne 1 -or $body -notmatch '"tool"\s*:\s*"view_cart"' -or $body -notmatch 'event: tool_call_completed' -or $body -notmatch 'event: clarification_required' -or $body -match 'event: error' -or $body -notmatch '"status"\s*:\s*"completed"') { throw 'Unexpected chat result' }
+    Write-Output 'Internal MCP check passed'
+} catch {
+    Write-Warning 'Check failed. Inspect sanitized backend stage logs.'
+} finally {
+    Remove-Variable issued,headers,chat,reply,body -ErrorAction SilentlyContinue
+}
+```
 
 ### MCP tools
 

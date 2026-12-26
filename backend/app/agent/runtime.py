@@ -330,6 +330,7 @@ class AgentRuntime:
                         settings.mcp_server_url,
                         bearer_token,
                         settings.agent_request_timeout,
+                        in_process=settings.mcp_in_process,
                         correlation_id=correlation_id,
                     ) as client:
                         result = await self._traced_order_action(
@@ -364,12 +365,14 @@ class AgentRuntime:
                     settings.mcp_server_url,
                     bearer_token,
                     settings.agent_request_timeout,
+                    in_process=settings.mcp_in_process,
                     correlation_id=correlation_id,
                 ) as client:
                     cart_adapter = AuthenticatedCartAdapter(
                         settings.mcp_server_url,
                         bearer_token,
                         settings.agent_request_timeout,
+                        in_process=settings.mcp_in_process,
                     )
 
                     async def on_preview(preview: dict, cart: dict) -> dict:

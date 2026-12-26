@@ -1,9 +1,17 @@
 from contextlib import asynccontextmanager
+import logging
+import os
+import time
+
+logger = logging.getLogger("uvicorn.error")
+_import_started = time.monotonic()
+logger.info("Twiggy startup: importing application modules")
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
+from app.agent.internal_http import target_summary
 import app.models
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
@@ -11,11 +19,20 @@ from app.api.commerce import router as commerce_router
 from app.mcp import mcp_http_app, mcp_server
 
 settings = get_settings()
+_import_seconds = time.monotonic() - _import_started
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    port = os.getenv("PORT", "")
+    logger.info(
+        "Twiggy startup: modules loaded in %.2fs; PORT=%s MCP %s",
+        _import_seconds,
+        port if port.isdecimal() and len(port) <= 5 else "unset/invalid",
+        target_summary(settings.mcp_server_url, settings.mcp_in_process),
+    )
     async with mcp_server.session_manager.run():
+        logger.info("Twiggy startup: MCP session manager ready; yielding to Uvicorn")
         yield
 
 

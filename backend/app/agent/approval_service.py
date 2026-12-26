@@ -206,6 +206,7 @@ async def approve_pending_order(
             settings.mcp_server_url,
             bearer_token,
             settings.agent_request_timeout,
+            in_process=settings.mcp_in_process,
             correlation_id=correlation_id,
         ) as client:
             tracked = await _traced_action(
@@ -258,6 +259,7 @@ async def approve_pending_order(
         settings.mcp_server_url,
         bearer_token,
         settings.agent_request_timeout,
+        in_process=settings.mcp_in_process,
         correlation_id=correlation_id,
     ) as client:
         current_cart = await _traced_action(

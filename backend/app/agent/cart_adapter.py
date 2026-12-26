@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -7,6 +8,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import httpx
 
 from app.agent.errors import GenieError
+from app.agent.internal_http import transport_options
 from app.config import LOOPBACK_HOSTS
 
 
@@ -91,7 +93,10 @@ class AuthenticatedCartAdapter:
         mcp_server_url: str,
         bearer_token: str,
         timeout_seconds: float,
+        *,
+        in_process: bool = False,
     ) -> None:
+        self._in_process = in_process
         parsed = urlsplit(mcp_server_url)
         self._trust_env = parsed.hostname not in LOOPBACK_HOSTS
         self._api_root = urlunsplit(
@@ -133,7 +138,9 @@ class AuthenticatedCartAdapter:
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         try:
-            async with httpx.AsyncClient(
+            # ASGI transport has no socket timeout, so bound the request explicitly.
+            async with asyncio.timeout(self._timeout_seconds), httpx.AsyncClient(
+                **transport_options(self._api_root, self._in_process),
                 trust_env=self._trust_env,
                 headers=self._headers,
                 timeout=self._timeout_seconds,

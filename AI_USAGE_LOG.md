@@ -202,3 +202,20 @@ the full backend run passed 138 with three SQLAlchemy deprecation warnings. Pip 
 Alembic drift on temporary SQLite and Git whitespace checks passed. No SDK, schema,
 frontend or tool contract changes. No live provider requests, deployment or production
 verification were performed.
+
+## Phase 7.2 local startup and connectivity, 26 December 2026
+
+OpenAI Codex inspected revision 4bca38a. Uvicorn on local port 10000 started with
+both the loopback and public HTTPS URL settings. A network audit detected no pre-bind
+DNS or connect calls. The public URL was configuration only and received no requests.
+The hosted startup timeout and internal connection failure were not reproduced locally.
+
+Deferred LangGraph import until chat, added sanitized startup and target diagnostics,
+and added opt-in HTTPX ASGI routing for the SDK and authenticated cart adapter. The
+existing MCP endpoint, auth middleware, tool discovery and approval flow remain in use.
+The in-process check completed view_cart and deterministic clarification with network
+access blocked and an offline model stub. No fallback or mutation retry was introduced.
+
+Focused tests passed 32/32. Full backend tests passed 145/145 on isolated SQLite with
+three existing SQLAlchemy warnings. Dependency, migration and whitespace checks passed.
+No hosted API call, deployment, commit, push, SDK modification or schema change occurred.
